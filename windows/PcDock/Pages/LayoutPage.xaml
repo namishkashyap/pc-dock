@@ -6,21 +6,63 @@
     xmlns:tk="using:CommunityToolkit.WinUI.Controls"
     xmlns:c="using:PcDock.Controls">
 
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition x:Name="PreviewColumn" Width="460" />
-        </Grid.ColumnDefinitions>
-
-        <ScrollViewer>
-            <StackPanel Padding="36,20,24,36" MaxWidth="860" Spacing="{StaticResource SettingsCardSpacing}">
+    <ScrollViewer>
+            <StackPanel Padding="36,20,36,36" MaxWidth="1100" Spacing="{StaticResource SettingsCardSpacing}">
                 <TextBlock Text="Layout" Style="{StaticResource PageTitleStyle}" />
                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                           Text="What your phone shows, and where." />
-                <c:PhonePreview x:Name="InlinePreview" MaxHeight="230" Margin="0,16,0,0" HorizontalAlignment="Left" Visibility="Collapsed" />
+                           Text="Arrange your phone's Home right here: drag a tile to move it, drag its blue corner to resize it, click × to remove it. Your phone changes as you go." />
 
-                <TextBlock Text="Home screen" Style="{StaticResource GroupHeaderStyle}" />
-                <tk:SettingsCard x:Name="HeroCard" Header="Big reading" Description="The large number on the left of the home screen.">
+                <c:PhonePreview x:Name="Designer" Margin="0,16,0,4" MaxWidth="1040" HorizontalAlignment="Left" />
+                <Grid ColumnSpacing="8" Margin="0,4,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <DropDownButton x:Name="AddTileButton">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE710;" FontSize="14" />
+                            <TextBlock Text="Add tile" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout x:Name="AddTileMenu" Placement="BottomEdgeAlignedLeft" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <ComboBox x:Name="GridBox" Grid.Column="1" SelectionChanged="OnGrid" MinWidth="150" ToolTipService.ToolTip="Grid size">
+                        <ComboBoxItem Content="4 × 3 grid" Tag="4x3" />
+                        <ComboBoxItem Content="5 × 3 grid" Tag="5x3" />
+                        <ComboBoxItem Content="6 × 3 grid" Tag="6x3" />
+                        <ComboBoxItem Content="5 × 4 grid" Tag="5x4" />
+                        <ComboBoxItem Content="6 × 4 grid" Tag="6x4" />
+                        <ComboBoxItem Content="4 × 2 grid" Tag="4x2" />
+                    </ComboBox>
+                    <TextBlock x:Name="LeftOutText" Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                    <Button Grid.Column="3" Click="OnReset">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE777;" FontSize="14" />
+                            <TextBlock Text="Reset Home" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <tk:SettingsCard x:Name="TileCard" Visibility="Collapsed" Header="Tile" Description="Click a tile in the preview to pick it.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xF0E2;" /></tk:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox x:Name="TileWBox" Header="Width" SelectionChanged="OnTileSize" MinWidth="90" />
+                        <ComboBox x:Name="TileHBox" Header="Height" SelectionChanged="OnTileSize" MinWidth="90" />
+                        <Button x:Name="TileEarlier" Click="OnTileEarlier" VerticalAlignment="Bottom" ToolTipService.ToolTip="Move earlier"
+                                AutomationProperties.Name="Move earlier"><FontIcon Glyph="&#xE76B;" FontSize="14" /></Button>
+                        <Button x:Name="TileLater" Click="OnTileLater" VerticalAlignment="Bottom" ToolTipService.ToolTip="Move later"
+                                AutomationProperties.Name="Move later"><FontIcon Glyph="&#xE76C;" FontSize="14" /></Button>
+                        <Button Click="OnTileRemove" VerticalAlignment="Bottom" ToolTipService.ToolTip="Remove tile"
+                                AutomationProperties.Name="Remove tile"><FontIcon Glyph="&#xE74D;" FontSize="14" /></Button>
+                    </StackPanel>
+                </tk:SettingsCard>
+
+                <TextBlock Text="Big reading tile" Style="{StaticResource GroupHeaderStyle}" />
+                <tk:SettingsCard x:Name="HeroCard" Header="Shows" Description="What the big tile measures.">
                     <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;" /></tk:SettingsCard.HeaderIcon>
                     <ComboBox x:Name="HeroBox" SelectionChanged="OnHero" MinWidth="200">
                         <ComboBoxItem Content="CPU temperature" Tag="cpu_temp" />
@@ -42,17 +84,7 @@
                     <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D2;" /></tk:SettingsCard.HeaderIcon>
                     <ToggleSwitch x:Name="GraphToggle" Toggled="OnGraph" />
                 </tk:SettingsCard>
-                <tk:SettingsExpander x:Name="ReadoutsExpander" Header="Small readings" Description="Pick up to 6 and put them in order." IsExpanded="True">
-                    <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xF0E2;" /></tk:SettingsExpander.HeaderIcon>
-                </tk:SettingsExpander>
-                <tk:SettingsCard Header="Along the bottom" Description="Your first apps, or the buttons you pick below.">
-                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8FC;" /></tk:SettingsCard.HeaderIcon>
-                    <ComboBox x:Name="HomeRowBox" SelectionChanged="OnHomeRow" MinWidth="200">
-                        <ComboBoxItem Content="Apps" Tag="apps" />
-                        <ComboBoxItem Content="Buttons" Tag="actions" />
-                    </ComboBox>
-                </tk:SettingsCard>
-                <tk:SettingsExpander x:Name="QuickExpander" Header="Buttons along the bottom" Description="Used when the bottom row shows buttons. Pick up to 6.">
+                <tk:SettingsExpander x:Name="QuickExpander" Header="Buttons tile" Description="What the Buttons tile holds, in order. Pick up to 6.">
                     <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8B3;" /></tk:SettingsExpander.HeaderIcon>
                 </tk:SettingsExpander>
 
@@ -125,13 +157,5 @@
                     </ComboBox>
                 </tk:SettingsCard>
             </StackPanel>
-        </ScrollViewer>
-
-        <StackPanel x:Name="PreviewPane" Grid.Column="1" Padding="0,76,36,24" Spacing="10">
-            <c:PhonePreview />
-            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       TextWrapping="Wrap" HorizontalAlignment="Center"
-                       Text="Live preview with this PC's real readings" />
-        </StackPanel>
-    </Grid>
+    </ScrollViewer>
 </Page>

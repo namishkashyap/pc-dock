@@ -27,11 +27,13 @@ data class Palette(
     val bg: Color, val surface: Color, val tile: Color, val line: Color,
     val textHi: Color, val textMid: Color, val textLow: Color,
     val accent: Color, val onAccent: Color, val warm: Color, val hot: Color,
+    val accent2: Color = accent,   // second accent: graph gradients, upload, healthy states
 )
 
 data class Look(
     val palette: Palette,
     val gradientTo: Color?,   // null = solid background
+    val aurora: Boolean = false, // soft glows of both accents behind translucent tiles
     val radius: Int,
     val font: String,         // "system" (Roboto, Fluent's native choice on Android) or "plex"
     val monoNumbers: Boolean,
@@ -52,7 +54,17 @@ data class Layout(
     val homeRow: String,        // apps | actions
     val appColumns: Int,
     val keyStyle: String,       // tiles | plain
+    val tiles: List<Tile> = DefaultTiles,
+    val gridCols: Int = 5,
+    val gridRows: Int = 3,
 )
+
+/** One tile of the bento home: [w] x [h] grid cells. */
+data class Tile(val id: String, val w: Int, val h: Int)
+
+val DefaultTiles = listOf(Tile("hero", 2, 2), Tile("gpu", 1, 1), Tile("memory", 1, 1), Tile("disk", 1, 1),
+    Tile("network", 1, 1), Tile("battery", 1, 1), Tile("pc", 1, 1), Tile("apps", 5, 1))
+val TileIds = listOf("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions")
 
 data class Behavior(
     val refreshMs: Int,
@@ -67,15 +79,16 @@ data class Behavior(
 
 data class DockConfig(val look: Look, val layout: Layout, val behavior: Behavior) {
     companion object {
-        /** Fluent 2 dark neutrals with the Windows default accent; the PC replaces it on connect. */
+        /** Bento: graphite tiles, electric blue and mint over an aurora background; the PC replaces it on connect. */
         val Default = DockConfig(
             Look(
                 Palette(
-                    bg = Color(0xFF0A0A0A), surface = Color(0xFF141414), tile = Color(0xFF242424), line = Color(0xFF383838),
-                    textHi = Color(0xFFFFFFFF), textMid = Color(0xFFD6D6D6), textLow = Color(0xFFADADAD),
-                    accent = Color(0xFF4CC2FF), onAccent = Color(0xFF000000), warm = Color(0xFFFCE100), hot = Color(0xFFFF99A4),
+                    bg = Color(0xFF0B0C10), surface = Color(0xFF15161B), tile = Color(0xFF1D1E24), line = Color(0xFF2A2B33),
+                    textHi = Color(0xFFFFFFFF), textMid = Color(0xFFB4B5BF), textLow = Color(0xFF868794),
+                    accent = Color(0xFF3B82F6), onAccent = Color(0xFFFFFFFF), warm = Color(0xFFFBBF24), hot = Color(0xFFF87171),
+                    accent2 = Color(0xFF34D399),
                 ),
-                gradientTo = null, radius = 8, font = "system", monoNumbers = false, scale = 1f,
+                gradientTo = null, aurora = true, radius = 20, font = "system", monoNumbers = false, scale = 1f,
             ),
             Layout(
                 hero = "cpu_temp", heroGraph = true, heroStyle = "number",
@@ -83,7 +96,7 @@ data class DockConfig(val look: Look, val layout: Layout, val behavior: Behavior
                 quickActions = listOf("lock", "toggle_mute", "play_pause", "screen_off"),
                 pages = listOf("apps", "controls", "clipboard", "processes", "docker"),
                 railRight = false, showClock = true, compact = false,
-                navStyle = "rail", homeRow = "apps", appColumns = 6, keyStyle = "tiles",
+                navStyle = "tabs", homeRow = "apps", appColumns = 6, keyStyle = "tiles",
             ),
             Behavior(refreshMs = 1000, dimAfterMin = 5, burnInShift = true, fahrenheit = false, warmAt = 70, hotAt = 85,
                 clipToPhone = true, clipAutoCopy = false),
@@ -110,6 +123,10 @@ object C {
     val onAccent get() = p.onAccent
     val warm get() = p.warm
     val hot get() = p.hot
+    val accent2 get() = p.accent2
+    val aurora get() = Dock.config.look.aurora
+    /** Tile fill: a little see-through over the aurora so its light shows in the tiles. */
+    val card get() = if (aurora) p.tile.copy(alpha = 0.78f) else p.tile
 
     /** Windows-style interaction: controls get lighter (on dark) as you press them. */
     val pressed get() = if (p.tile.luminance() < 0.5f) lerp(p.tile, Color.White, 0.08f) else lerp(p.tile, Color.Black, 0.06f)
@@ -151,6 +168,7 @@ object T {
     val num get() = style(numbers, 20, 26, FontWeight.SemiBold, tnum = true)
     val numL get() = style(numbers, 34, 40, FontWeight.SemiBold, tnum = true)
     val numXL get() = style(numbers, 60, 68, FontWeight.SemiBold, tnum = true, track = -1f)
+    val numM get() = style(numbers, 28, 32, FontWeight.SemiBold, tnum = true, track = -0.5f)
 }
 
 /** Temperature → colour and the word that always goes with it (colour is never the only signal). */

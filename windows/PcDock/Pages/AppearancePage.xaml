@@ -35,11 +35,12 @@
                 </tk:SettingsExpander>
 
                 <TextBlock Text="Background" Style="{StaticResource GroupHeaderStyle}" />
-                <tk:SettingsCard Header="Background style" Description="A solid colour, or a gentle fade from top to bottom.">
+                <tk:SettingsCard Header="Background style" Description="Aurora: soft glows of your two accent colours. Or a solid colour, or a fade from top to bottom.">
                     <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE771;" /></tk:SettingsCard.HeaderIcon>
                     <ComboBox x:Name="BackgroundStyle" SelectionChanged="OnBackgroundStyle" MinWidth="160">
                         <ComboBoxItem Content="Solid" Tag="solid" />
                         <ComboBoxItem Content="Gradient" Tag="gradient" />
+                        <ComboBoxItem Content="Aurora" Tag="aurora" />
                     </ComboBox>
                 </tk:SettingsCard>
                 <tk:SettingsCard x:Name="GradientCard" Header="Gradient bottom colour" Description="The fade ends in this colour.">

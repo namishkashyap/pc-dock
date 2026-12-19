@@ -6,6 +6,9 @@ import dev.pcdock.ui.theme.DockConfig
 import dev.pcdock.ui.theme.Layout
 import dev.pcdock.ui.theme.Look
 import dev.pcdock.ui.theme.Palette
+import dev.pcdock.ui.theme.DefaultTiles
+import dev.pcdock.ui.theme.Tile
+import dev.pcdock.ui.theme.TileIds
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,11 +32,20 @@ internal fun parseDock(j: JSONObject): DockConfig {
         textHi = hex(c.optString("text"), p.textHi), textMid = hex(c.optString("textMuted"), p.textMid),
         textLow = hex(c.optString("textFaint"), p.textLow), accent = hex(c.optString("accent"), p.accent),
         onAccent = hex(c.optString("onAccent"), p.onAccent), warm = hex(c.optString("warm"), p.warm), hot = hex(c.optString("hot"), p.hot),
+        accent2 = hex(c.optString("accent2"), hex(c.optString("accent"), p.accent)),
     )
+    val cols = l.optInt("gridCols", 5).coerceIn(4, 6)
+    val rows = l.optInt("gridRows", 3).coerceIn(2, 4)
+    val tiles = l.optJSONArray("tiles")?.let { a ->
+        List(a.length()) { a.optJSONObject(it) }.filterNotNull().mapNotNull { o ->
+            o.optString("id").takeIf { it in TileIds }?.let { Tile(it, o.optInt("w", 1).coerceIn(1, cols), o.optInt("h", 1).coerceIn(1, rows)) }
+        }.distinctBy { it.id }
+    } ?: DefaultTiles
     return DockConfig(
         Look(
             palette = palette,
             gradientTo = if (t.optString("backgroundStyle") == "gradient") hex(t.optString("gradientTo"), palette.bg) else null,
+            aurora = t.optString("backgroundStyle") == "aurora",
             radius = t.optInt("radius", d.look.radius),
             font = t.optString("font", d.look.font),
             monoNumbers = t.optBoolean("monoNumbers", d.look.monoNumbers),
@@ -53,6 +65,7 @@ internal fun parseDock(j: JSONObject): DockConfig {
             homeRow = l.optString("homeRow", d.layout.homeRow),
             appColumns = l.optInt("appColumns", d.layout.appColumns).coerceIn(3, 8),
             keyStyle = l.optString("keyStyle", d.layout.keyStyle),
+            tiles = tiles, gridCols = cols, gridRows = rows,
         ),
         Behavior(
             refreshMs = b.optInt("refreshMs", 1000), dimAfterMin = b.optInt("dimAfterMin", 5),

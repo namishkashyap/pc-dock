@@ -9,7 +9,7 @@ Protocol (JSON text frames):
   agent  -> {"type":"result","id":7,"ok":true,"message":"Locked"}
 Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key","icon":key|null,"action"}]}
   client -> launch{index}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
-            add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}
+            add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles}
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
   client -> set_clipboard{text, paste?}
 Files: client -> file_begin{name,size} -> {"type":"file_ready","id"}, file_chunk{id,data(base64)}, file_end{id}
@@ -203,6 +203,11 @@ class Agent:
             self.cfg["apps"].insert(to, self.cfg["apps"].pop(i))
             self._launcher_changed()
             return None
+        if action == "set_tiles":  # the phone rearranged its home screen
+            lay = self.cfg["dock"]["layout"]
+            lay["tiles"] = dockconfig.tiles_from(args.get("tiles"), lay["gridCols"], lay["gridRows"], lay["tiles"])
+            self._dock_changed()
+            return None
         if action == "set_clipboard":
             text = str(args.get("text", ""))[:clipboard.MAX_TEXT]
             if not text:
@@ -269,6 +274,7 @@ class Agent:
             self.cfg["dock"]["theme"]["preset"] = name
             self.cfg["dock"]["theme"]["colors"] = dict(dockconfig.PRESETS[name])
             self.cfg["dock"]["theme"]["accentFromWindows"] = name == "Fluent"
+            self.cfg["dock"]["theme"].update(dockconfig.PRESET_LOOK.get(name, {}))
             self.cfg["dock"] = dockconfig.validate(self.cfg["dock"])
             self._dock_changed()
             return f"{name} applied"

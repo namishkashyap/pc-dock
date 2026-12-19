@@ -4,10 +4,10 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Text;
+using PcDock.Controls;
 using PcDock.Services;
 using Windows.Storage.Pickers;
-using Windows.Storage.Streams;
 
 namespace PcDock.Pages;
 
@@ -19,12 +19,11 @@ public sealed partial class ShortcutsPage : Page
 {
     sealed class Item
     {
+        public readonly string Id = Guid.NewGuid().ToString("N");
         public string? App, Action;
         public TextBox Name = new() { Header = "Name", MaxLength = 40 };
         public TextBox? Run;
-        public Image Icon = new() { Width = 32, Height = 32 };
-        public string? IconKey => App != null ? "app:" + App
-            : Run != null && Run.Text.Trim() is { Length: > 0 } r && !r.Contains("://") && !r.EndsWith(':') ? "run:" + r : null;
+        public string? IconKey => AppCatalog.KeyOf(App, Run?.Text.Trim());
     }
 
     sealed class Suggestion(string name, string id)
@@ -35,7 +34,6 @@ public sealed partial class ShortcutsPage : Page
     }
 
     const int Max = 48;
-    static readonly Dictionary<string, BitmapImage> Icons = new();
     static readonly Dictionary<string, string> KeyGlyphs = new()
     {
         ["screen_record"] = "\uE7C8", ["snip"] = "\uE8C6", ["screenshot"] = "\uE722", ["show_desktop"] = "\uE7F4",
@@ -45,25 +43,54 @@ public sealed partial class ShortcutsPage : Page
 
     readonly AgentLink _link = AgentLink.Instance;
     readonly List<Item> _items = new();
-    readonly HashSet<string> _asked = new();
     Dictionary<string, string> _keyNames = new();
     List<Suggestion> _installed = new();
-    bool _loaded, _fetched;
+    bool _loaded, _fetched, _stale;
+    string? _selected;
     DispatcherQueueTimer? _save;
 
     public ShortcutsPage()
     {
         InitializeComponent();
+        Board.Rows = 0;            // as many rows as the keys need
+        Board.CellHeight = 112;
+        Board.CanResize = false;
+        Board.Accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        Board.ChipFill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"];
+        Board.ChipLine = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
+        Board.ChipText = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+        Board.Radius = 8;
+        Board.Committed += order =>
+        {
+            var byId = _items.ToDictionary(i => i.Id);
+            var moved = order.Select(o => byId[o.Key]).ToList();
+            _items.Clear();
+            _items.AddRange(moved);
+            Refresh();
+            QueueSave();
+        };
+        Board.Removed += id =>
+        {
+            _items.RemoveAll(i => i.Id == id);
+            if (_selected == id) _selected = null;
+            Refresh();
+            QueueSave();
+        };
+        Board.Clicked += id => { _selected = id; ShowEditor(); };
+        Board.PointerReleased += (_, _) => { if (_stale) DispatcherQueue.TryEnqueue(RefreshBoard); };
         Loaded += (_, _) =>
         {
             _link.Reply += OnReply;
             _link.StateChanged += Fetch;
+            AppCatalog.Changed += RefreshBoard;
+            AppCatalog.Ensure();
             Fetch();
         };
         Unloaded += (_, _) =>
         {
             _link.Reply -= OnReply;
             _link.StateChanged -= Fetch;
+            AppCatalog.Changed -= RefreshBoard;
             if (_save?.IsRunning == true) { _save.Stop(); Save(); }
         };
     }
@@ -112,42 +139,17 @@ public sealed partial class ShortcutsPage : Page
                 _installed = (msg["items"]?.AsArray().OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
                     .Select(a => new Suggestion(a["name"]?.ToString() ?? "", a["id"]?.ToString() ?? "")).ToList();
                 break;
-            case "icon":
-                _ = ShowIcon(msg["key"]?.ToString(), msg["png"]?.ToString());
-                break;
             case "result" when msg["action"]?.ToString() == "set_apps":
                 bool ok = msg["ok"]?.GetValue<bool>() == true;
                 SavedText.Text = ok ? "Saved. Your phone has the new keys." : $"Couldn't save: {msg["message"]}";
-                if (ok) foreach (var it in _items) RequestIcon(it);   // new files and folders can be asked for now
+                if (ok)
+                {
+                    foreach (var it in _items) AppCatalog.Retry(it.IconKey);   // new files and folders can be asked for now
+                    AppCatalog.Refresh();                                       // so the Home preview shows the new keys
+                    RefreshBoard();
+                }
                 break;
         }
-    }
-
-    async Task ShowIcon(string? key, string? png)
-    {
-        if (key == null || png == null) return;
-        try
-        {
-            using var stream = new InMemoryRandomAccessStream();
-            using (var w = new DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                w.WriteBytes(Convert.FromBase64String(png));
-                await w.StoreAsync();
-            }
-            var bmp = new BitmapImage();
-            await bmp.SetSourceAsync(stream);
-            Icons[key] = bmp;
-            foreach (var it in _items.Where(i => i.IconKey == key)) it.Icon.Source = bmp;
-        }
-        catch { }
-    }
-
-    void RequestIcon(Item it)
-    {
-        var key = it.IconKey;
-        if (key == null) return;
-        if (Icons.TryGetValue(key, out var bmp)) { it.Icon.Source = bmp; return; }
-        if (_asked.Add(key)) _ = _link.Command("get_icon", new JsonObject { ["key"] = key });
     }
 
     // ------------------------------------------------------------------ adding
@@ -165,14 +167,13 @@ public sealed partial class ShortcutsPage : Page
         if (_items.Count >= Max) { SavedText.Text = $"The dock holds up to {Max} keys."; return; }
         var it = new Item { App = app, Action = action };
         it.Name.Text = name;
-        it.Name.TextChanged += (_, _) => QueueSave();
+        it.Name.TextChanged += (_, _) => { QueueSave(); RefreshBoard(); };
         if (app == null && action == null)
         {
             it.Run = new TextBox { Header = "Opens", Text = run ?? "", PlaceholderText = @"C:\Users\you\Downloads, notepad.exe or https://…" };
-            it.Run.TextChanged += (_, _) => { it.Icon.Source = null; QueueSave(); };
+            it.Run.TextChanged += (_, _) => { QueueSave(); RefreshBoard(); };
         }
         _items.Add(it);
-        RequestIcon(it);
         if (save) QueueSave();
     }
 
@@ -204,83 +205,126 @@ public sealed partial class ShortcutsPage : Page
         Search.ItemsSource = null;
         if (_items.Any(i => i.App == s.Id)) { SavedText.Text = $"{s.Name} is already in the dock."; return; }
         Add(ShortName(s.Name), s.Id, null, null);
+        _selected = _items[^1].Id;
         Refresh();
     }
 
     void OnAddOther(object sender, RoutedEventArgs e)
     {
         Add("", null, null, "", save: false);
+        _selected = _items[^1].Id;
         Refresh();
         _items[^1].Name.Focus(FocusState.Programmatic);
     }
 
-    // ------------------------------------------------------------------ the list
+    // ------------------------------------------------------------------ the keys
 
     void Refresh()
     {
-        // Free the kept controls (names, paths, icons) from the old rows before they go into new ones.
-        foreach (var b in List.Children.OfType<Border>()) if (b.Child is Panel p) Empty(p);
-        List.Children.Clear();
-        for (int i = 0; i < _items.Count; i++)
-        {
-            var it = _items[i];
-            int index = i;
-            var grid = new Grid { ColumnSpacing = 12 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            FrameworkElement icon = it.Action != null
-                ? new FontIcon { Glyph = KeyGlyphs.GetValueOrDefault(it.Action, "\uE765"), FontSize = 24 }
-                : it.IconKey == null && it.Run != null && it.Run.Text.Contains("://")
-                    ? new FontIcon { Glyph = "\uE774", FontSize = 24 }
-                    : Detached(it.Icon);
-            icon.VerticalAlignment = VerticalAlignment.Bottom;
-            icon.Margin = new Thickness(0, 0, 0, 2);
-            grid.Children.Add(icon);
-
-            Detached(it.Name);
-            Grid.SetColumn(it.Name, 1);
-            grid.Children.Add(it.Name);
-
-            FrameworkElement detail;
-            if (it.Run != null)
-            {
-                var row = new Grid { ColumnSpacing = 8 };
-                row.ColumnDefinitions.Add(new ColumnDefinition());
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.Children.Add(Detached(it.Run));
-                var browse = new Button { Content = "Browse…", VerticalAlignment = VerticalAlignment.Bottom };
-                browse.Click += async (_, _) => await Browse(it);
-                Grid.SetColumn(browse, 1);
-                row.Children.Add(browse);
-                detail = row;
-            }
-            else
-            {
-                detail = new TextBlock
-                {
-                    Text = it.App != null ? "App on this PC" : $"Key · {_keyNames.GetValueOrDefault(it.Action!, it.Action!)}",
-                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                    VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6),
-                };
-            }
-            Grid.SetColumn(detail, 2);
-            grid.Children.Add(detail);
-
-            var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Bottom };
-            var label = it.Name.Text.Length > 0 ? it.Name.Text : "this key";
-            tools.Children.Add(Tool("\uE70E", $"Move {label} earlier", index > 0, () => Move(index, index - 1)));
-            tools.Children.Add(Tool("\uE70D", $"Move {label} later", index < _items.Count - 1, () => Move(index, index + 1)));
-            tools.Children.Add(Tool("\uE74D", $"Remove {label}", true, () => { _items.Remove(it); Refresh(); QueueSave(); }));
-            Grid.SetColumn(tools, 3);
-            grid.Children.Add(tools);
-
-            List.Children.Add(new Border { Style = (Style)Application.Current.Resources["CardStyle"], Padding = new Thickness(16, 10, 16, 12), Child = grid });
-        }
+        RefreshBoard();
+        ShowEditor();
         EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Search.IsEnabled = KeyButton.IsEnabled = _items.Count < Max;
+    }
+
+    /// <summary>Redraws the keys (not while one is being dragged: that waits for the drop).</summary>
+    void RefreshBoard()
+    {
+        if (Board.Busy) { _stale = true; return; }
+        _stale = false;
+        Board.Cols = Math.Clamp((int)_link.Num("layout", "appColumns", 6), 3, 8);
+        Board.SetItems(_items.Select(it => new BoardItem(it.Id, 1, 1, KeyFace(it))).ToList());
+        Board.Selected = _selected;
+    }
+
+    FrameworkElement Glyph(Item it, double size) =>
+        it.Action != null ? new FontIcon { Glyph = KeyGlyphs.GetValueOrDefault(it.Action, "\uE765"), FontSize = size * 0.8 }
+        : AppCatalog.Icon(it.IconKey) is { } bmp ? new Image { Source = bmp, Width = size, Height = size }
+        : new FontIcon { Glyph = it.Run?.Text.Contains("://") == true ? "\uE774" : "\uE8A5", FontSize = size * 0.8 };
+
+    FrameworkElement KeyFace(Item it)
+    {
+        var col = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var icon = Glyph(it, 40);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        col.Children.Add(icon);
+        var name = it.Name.Text.Trim();
+        col.Children.Add(new TextBlock
+        {
+            Text = name.Length > 0 ? name : "Untitled",
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[name.Length > 0 ? "TextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush"],
+            TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, MaxWidth = 140,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        });
+        var face = new Grid
+        {
+            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+        };
+        face.Children.Add(col);
+        AutomationProperties.SetName(face, name);
+        return face;
+    }
+
+    /// <summary>The details of the key you clicked: its name, what it opens, and buttons to move or remove it without dragging.</summary>
+    void ShowEditor()
+    {
+        EmptyGrid(EditorGrid);
+        int index = _items.FindIndex(i => i.Id == _selected);
+        if (index < 0) { Editor.Visibility = Visibility.Collapsed; Board.Selected = null; return; }
+        var it = _items[index];
+        Editor.Visibility = Visibility.Visible;
+        Board.Selected = it.Id;
+        EditorGrid.ColumnDefinitions.Clear();
+        EditorGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+        EditorGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+        EditorGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        EditorGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = Glyph(it, 36);
+        icon.VerticalAlignment = VerticalAlignment.Bottom;
+        icon.Margin = new Thickness(0, 0, 0, 2);
+        EditorGrid.Children.Add(icon);
+
+        Detached(it.Name);
+        Grid.SetColumn(it.Name, 1);
+        EditorGrid.Children.Add(it.Name);
+
+        FrameworkElement detail;
+        if (it.Run != null)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(Detached(it.Run));
+            var browse = new Button { Content = "Browse…", VerticalAlignment = VerticalAlignment.Bottom };
+            browse.Click += async (_, _) => await Browse(it);
+            Grid.SetColumn(browse, 1);
+            row.Children.Add(browse);
+            detail = row;
+        }
+        else
+        {
+            detail = new TextBlock
+            {
+                Text = it.App != null ? "App on this PC" : $"Key · {_keyNames.GetValueOrDefault(it.Action!, it.Action!)}",
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6),
+            };
+        }
+        Grid.SetColumn(detail, 2);
+        EditorGrid.Children.Add(detail);
+
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Bottom };
+        var label = it.Name.Text.Length > 0 ? it.Name.Text : "this key";
+        tools.Children.Add(Tool("\uE76B", $"Move {label} earlier", index > 0, () => Move(index, index - 1)));
+        tools.Children.Add(Tool("\uE76C", $"Move {label} later", index < _items.Count - 1, () => Move(index, index + 1)));
+        tools.Children.Add(Tool("\uE74D", $"Remove {label}", true, () => { _items.Remove(it); _selected = null; Refresh(); QueueSave(); }));
+        tools.Children.Add(Tool("\uE711", "Close", true, () => { _selected = null; ShowEditor(); }));
+        Grid.SetColumn(tools, 3);
+        EditorGrid.Children.Add(tools);
     }
 
     static Button Tool(string glyph, string label, bool enabled, Action click)
@@ -292,9 +336,9 @@ public sealed partial class ShortcutsPage : Page
         return b;
     }
 
-    static void Empty(Panel p)
+    static void EmptyGrid(Panel p)
     {
-        foreach (var c in p.Children.OfType<Panel>()) Empty(c);
+        foreach (var c in p.Children.OfType<Panel>()) EmptyGrid(c);
         p.Children.Clear();
     }
 

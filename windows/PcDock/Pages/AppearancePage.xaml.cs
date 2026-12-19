@@ -14,6 +14,7 @@ public sealed partial class AppearancePage : Page
     static readonly (string key, string name, string description)[] ColorTokens =
     {
         ("accent", "Accent", "Selected items, graphs and buttons that are switched on"),
+        ("accent2", "Second accent", "Where graphs and bars fade to, upload speed, and the aurora's second glow"),
         ("onAccent", "Text on accent", "Labels on accent-coloured buttons"),
         ("background", "Background", "Behind everything"),
         ("surface", "Side menu", "The navigation rail"),
@@ -119,8 +120,9 @@ public sealed partial class AppearancePage : Page
         _loading = true;
         WindowsAccent.IsOn = _link.Bool("theme", "accentFromWindows");
         foreach (var (key, button) in _colorButtons) button.Set(_link.Color(key));
-        var gradient = _link.Str("theme", "backgroundStyle") == "gradient";
-        BackgroundStyle.SelectedIndex = gradient ? 1 : 0;
+        var style = _link.Str("theme", "backgroundStyle", "solid");
+        var gradient = style == "gradient";
+        BackgroundStyle.SelectedIndex = style switch { "gradient" => 1, "aurora" => 2, _ => 0 };
         GradientCard.IsEnabled = gradient;
         _gradient.Set(_link.Str("theme", "gradientTo", "#000000"));
         RadiusSlider.Value = _link.Num("theme", "radius", 8);

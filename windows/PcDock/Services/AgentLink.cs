@@ -202,7 +202,7 @@ public sealed class AgentLink
         using (var cts = new CancellationTokenSource(2000))
             await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{Port}"), cts.Token);
         _ws = ws;
-        await SendRawAsync(new JsonObject { ["type"] = "hello", ["code"] = PairCode, ["app"] = "pcdock-windows/0.3", ["role"] = "admin" });
+        await SendRawAsync(new JsonObject { ["type"] = "hello", ["code"] = PairCode, ["app"] = "pcdock-windows/0.4", ["role"] = "admin" });
 
         var buffer = new byte[64 * 1024];
         var text = new StringBuilder();

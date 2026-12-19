@@ -94,7 +94,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     private val iconRequests = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
     private val iconDir by lazy { File(app.filesDir, "icons").apply { mkdirs() } }
-    private val quiet = setOf("get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app")
+    private val quiet = setOf("get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles")
 
     val savedHost: String get() = prefs.getString("host", "") ?: ""
     val savedPort: Int get() = prefs.getInt("port", 8765)
@@ -145,7 +145,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         val request = Request.Builder().url("ws://$host:$savedPort").build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "pcdock-android/0.3").toString())
+                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "pcdock-android/0.4").toString())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {

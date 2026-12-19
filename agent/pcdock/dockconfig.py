@@ -6,29 +6,47 @@ import re
 
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
-COLOR_KEYS = ("background", "surface", "tile", "line", "text", "textMuted", "textFaint", "accent", "onAccent", "warm", "hot")
+COLOR_KEYS = ("background", "surface", "tile", "line", "text", "textMuted", "textFaint", "accent", "onAccent", "warm", "hot", "accent2")
 
 PRESETS = {
+    # Bento: soft graphite tiles, electric blue and mint, on an aurora background (chosen look since 0.4).
+    "Bento": {"background": "#0B0C10", "surface": "#15161B", "tile": "#1D1E24", "line": "#2A2B33", "text": "#FFFFFF",
+              "textMuted": "#B4B5BF", "textFaint": "#868794", "accent": "#3B82F6", "onAccent": "#FFFFFF",
+              "warm": "#FBBF24", "hot": "#F87171", "accent2": "#34D399"},
     # Fluent 2 dark neutrals (Background4/3/2, Stroke, Foreground1-3) with the Windows accent filled in live.
     "Fluent": {"background": "#0A0A0A", "surface": "#141414", "tile": "#242424", "line": "#383838", "text": "#FFFFFF",
                "textMuted": "#D6D6D6", "textFaint": "#ADADAD", "accent": "#4CC2FF", "onAccent": "#000000",
-               "warm": "#FCE100", "hot": "#FF99A4"},
+               "warm": "#FCE100", "hot": "#FF99A4", "accent2": "#6CCB5F"},
     "Phosphor": {"background": "#000000", "surface": "#0E0F10", "tile": "#17191B", "line": "#24272A", "text": "#ECEDEE",
                  "textMuted": "#A3A8AD", "textFaint": "#767C82", "accent": "#C6F36B", "onAccent": "#0E0F10",
-                 "warm": "#F5B942", "hot": "#FF6A4D"},
+                 "warm": "#F5B942", "hot": "#FF6A4D", "accent2": "#7EE0C3"},
     "Ice": {"background": "#000000", "surface": "#0B0F14", "tile": "#131A22", "line": "#1F2A36", "text": "#E8F1F8",
             "textMuted": "#9FB3C4", "textFaint": "#6E8294", "accent": "#8AD4FF", "onAccent": "#06263A",
-            "warm": "#F5B942", "hot": "#FF6A4D"},
+            "warm": "#F5B942", "hot": "#FF6A4D", "accent2": "#B9A6FF"},
     "Amber": {"background": "#000000", "surface": "#100C06", "tile": "#1A140B", "line": "#2B2214", "text": "#FFE9C2",
               "textMuted": "#C9AE80", "textFaint": "#8F7A57", "accent": "#FFB000", "onAccent": "#241800",
-              "warm": "#FF8A3D", "hot": "#FF4F4F"},
+              "warm": "#FF8A3D", "hot": "#FF4F4F", "accent2": "#FF7A59"},
     "Midnight": {"background": "#05070D", "surface": "#0A0F1C", "tile": "#121A2E", "line": "#1D2742", "text": "#E9EDFF",
                  "textMuted": "#A6B0D6", "textFaint": "#737DA6", "accent": "#9DB4FF", "onAccent": "#0B1330",
-                 "warm": "#F5B942", "hot": "#FF6A4D"},
+                 "warm": "#F5B942", "hot": "#FF6A4D", "accent2": "#7CE0D3"},
     "Paper": {"background": "#F4F4F1", "surface": "#E9E9E5", "tile": "#FFFFFF", "line": "#D5D5CF", "text": "#1A1A1A",
               "textMuted": "#474747", "textFaint": "#666666", "accent": "#2E6B00", "onAccent": "#FFFFFF",
-              "warm": "#9A5B00", "hot": "#B3261E"},
+              "warm": "#9A5B00", "hot": "#B3261E", "accent2": "#1F6FB2"},
 }
+
+# How each preset looks beyond its colours.
+PRESET_LOOK = {
+    "Bento": {"backgroundStyle": "aurora", "radius": 20, "accentFromWindows": False},
+    "Fluent": {"backgroundStyle": "solid", "radius": 8, "accentFromWindows": True},
+}
+
+# Home is a bento grid: tiles in reading order, each w x h cells, packed first-fit (the phone and the
+# Windows designer use the same packing, so what you drag on the PC is what the phone shows).
+TILES = ("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions")
+TILE_MIN_W = {"apps": 2, "actions": 2}
+DEFAULT_TILES = [{"id": "hero", "w": 2, "h": 2}, {"id": "gpu", "w": 1, "h": 1}, {"id": "memory", "w": 1, "h": 1},
+                 {"id": "disk", "w": 1, "h": 1}, {"id": "network", "w": 1, "h": 1}, {"id": "battery", "w": 1, "h": 1},
+                 {"id": "pc", "w": 1, "h": 1}, {"id": "apps", "w": 5, "h": 1}]
 
 HEROES = ("cpu_temp", "cpu_load", "gpu_temp", "gpu_load", "memory", "clock")
 READOUTS = ("cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime")
@@ -38,14 +56,14 @@ NAV_STYLES = ("rail", "icons", "floating", "tabs")   # labelled rail | slim icon
 FONTS = ("system", "plex")
 
 DEFAULT = {
-    "version": 2,
+    "version": 3,
     "theme": {
-        "preset": "Fluent",
-        "colors": dict(PRESETS["Fluent"]),
-        "accentFromWindows": True,    # use the PC's Windows accent colour, so phone and PC match
-        "backgroundStyle": "solid",   # solid | gradient
+        "preset": "Bento",
+        "colors": dict(PRESETS["Bento"]),
+        "accentFromWindows": False,   # use the PC's Windows accent colour, so phone and PC match
+        "backgroundStyle": "aurora",  # solid | gradient | aurora (soft glows of the two accents)
         "gradientTo": "#0A1626",
-        "radius": 8,                  # Fluent "Large"
+        "radius": 20,
         "font": "system",             # Fluent: native font per platform (Roboto on Android)
         "monoNumbers": False,         # tabular figures in the system font
         "fontScale": 1.0,
@@ -58,7 +76,10 @@ DEFAULT = {
         "quickActions": ["lock", "toggle_mute", "play_pause", "screen_off"],
         "pages": ["apps", "controls", "clipboard", "processes", "docker"],
         "railSide": "left",
-        "navStyle": "rail",
+        "navStyle": "tabs",
+        "tiles": [dict(t) for t in DEFAULT_TILES],
+        "gridCols": 5,
+        "gridRows": 3,
         "homeRow": "apps",            # apps | actions: what runs along the bottom of the home screen
         "appColumns": 6,              # keys per row on the Apps page
         "keyStyle": "tiles",          # tiles (Stream Deck-like keys) | plain (icons on the background)
@@ -99,6 +120,31 @@ def _ids(v, allowed, default, max_len=None):
     return out[:max_len] if max_len else out
 
 
+def tiles_from(v, cols: int, rows: int, fallback):
+    """A clean tile list: known ids, each once, sizes clamped to the grid."""
+    if not isinstance(v, list):
+        return [dict(t) for t in fallback]
+    out, seen = [], set()
+    for t in v[:len(TILES)]:
+        if not isinstance(t, dict) or t.get("id") not in TILES or t["id"] in seen:
+            continue
+        seen.add(t["id"])
+        w = _clamp(t.get("w", 1), TILE_MIN_W.get(t["id"], 1), cols, 1)
+        h = _clamp(t.get("h", 1), 1, rows, 1)
+        out.append({"id": t["id"], "w": w, "h": h})
+    return out
+
+
+def _tiles_from_v2(l: dict) -> list:
+    """Configs from 0.3 had a hero, a list of readouts and a bottom row: turn them into tiles."""
+    tiles = [{"id": "hero", "w": 2, "h": 2}]
+    tiles += [{"id": r, "w": 1, "h": 1} for r in (l.get("readouts") or [])[:6] if r in TILES]
+    if len(tiles) < 7:
+        tiles.append({"id": "pc", "w": 1, "h": 1})
+    tiles.append({"id": "apps" if l.get("homeRow", "apps") == "apps" else "actions", "w": 5, "h": 1})
+    return tiles
+
+
 def validate(cfg) -> dict:
     """Return a complete, safe dock config built from cfg (which may be partial or junk)."""
     d = copy.deepcopy(DEFAULT)
@@ -114,7 +160,7 @@ def validate(cfg) -> dict:
                 if isinstance(colors.get(k), str) and HEX.match(colors[k]):
                     dt["colors"][k] = colors[k].upper()
         dt["accentFromWindows"] = bool(t.get("accentFromWindows", dt["accentFromWindows"]))
-        dt["backgroundStyle"] = _pick(t.get("backgroundStyle"), ("solid", "gradient"), dt["backgroundStyle"])
+        dt["backgroundStyle"] = _pick(t.get("backgroundStyle"), ("solid", "gradient", "aurora"), dt["backgroundStyle"])
         if isinstance(t.get("gradientTo"), str) and HEX.match(t["gradientTo"]):
             dt["gradientTo"] = t["gradientTo"].upper()
         dt["radius"] = _clamp(t.get("radius", dt["radius"]), 0, 28, 12)
@@ -140,6 +186,12 @@ def validate(cfg) -> dict:
         dl["keyStyle"] = _pick(l.get("keyStyle"), ("tiles", "plain"), dl["keyStyle"])
         dl["showClock"] = bool(l.get("showClock", dl["showClock"]))
         dl["density"] = _pick(l.get("density"), ("comfortable", "compact"), dl["density"])
+        dl["gridCols"] = _clamp(l.get("gridCols", 5), 4, 6, 5)
+        dl["gridRows"] = _clamp(l.get("gridRows", 3), 2, 4, 3)
+        if "tiles" not in l and cfg.get("version", 1) < 3:
+            dl["tiles"] = tiles_from(_tiles_from_v2(l), dl["gridCols"], dl["gridRows"], DEFAULT_TILES)
+        else:
+            dl["tiles"] = tiles_from(l.get("tiles"), dl["gridCols"], dl["gridRows"], DEFAULT_TILES)
     if isinstance(b, dict):
         db = d["behavior"]
         db["refreshMs"] = _clamp(b.get("refreshMs", 1000), 250, 3000, 1000)

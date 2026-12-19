@@ -134,7 +134,7 @@ fun AppKey(
         when {
             pressed -> C.pressed
             plain -> Color.Transparent
-            else -> C.tile
+            else -> C.card
         }, tween(110), label = "key",
     )
     Column(
@@ -193,26 +193,59 @@ fun AppsScreen(
     openClipboard: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<Int?>(null) }
+    var arranging by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val cols = Dock.config.layout.appColumns
     val showClip = "clipboard" in Dock.config.layout.pages && cols <= 6
 
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                val count = items.size + 1
-                val rows = ceil(count / cols.toFloat()).toInt().coerceIn(3, 4)
-                val keyH = (maxHeight - S.gap * (rows - 1)) / rows
-                LazyVerticalGrid(
-                    GridCells.Fixed(cols), Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(S.gap), verticalArrangement = Arrangement.spacedBy(S.gap),
-                ) {
-                    itemsIndexed(items, key = { i, it -> "$i:${it.name}" }) { i, item ->
-                        AppKey(item, item.icon?.let { icons[it] }, { send("launch", mapOf("index" to i)) },
-                            Modifier.height(keyH), onLongClick = { editing = i }, iconSize = (keyH * 0.4f).coerceIn(28.dp, 56.dp),
-                            labelLines = if (keyH >= 92.dp) 2 else 1)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                // Every key gets a stable id (the same app twice gets #2), plus the fixed "Add app" key at the end.
+                val seen = HashMap<String, Int>()
+                val keys = items.mapIndexed { i, it ->
+                    val base = "${it.name}|${it.icon}|${it.action}"
+                    val n = (seen[base] ?: 0) + 1
+                    seen[base] = n
+                    "$base#$n" to i
+                } + ("+add" to -1)
+                val rows = ceil(keys.size / cols.toFloat()).toInt().coerceAtLeast(3)
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val keyH = (maxHeight - S.gap * (rows - 1)) / rows
+                    DragGrid(
+                        items = keys, keyOf = { it.first }, sizeOf = { 1 to 1 }, cols = cols, rows = rows,
+                        editing = arranging, onStartEditing = { arranging = true },
+                        onCommit = { now ->
+                            val before = keys.map { it.first }
+                            val after = now.map { it.first }
+                            val moved = before.firstOrNull { k -> before.indexOf(k) != after.indexOf(k) && before.minus(k) == after.minus(k) }
+                            if (moved != null) send("move_app", mapOf("index" to before.indexOf(moved), "to" to after.indexOf(moved)))
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        fixed = { it.second < 0 },
+                    ) { (_, i), _, _, _ ->
+                        if (i < 0) {
+                            AddKey({ adding = true; loadInstalled(false) }, Modifier.fillMaxSize())
+                        } else items.getOrNull(i)?.let { item ->
+                            Box(Modifier.fillMaxSize()) {
+                                AppKey(item, item.icon?.let { icons[it] }, { if (arranging) editing = i else send("launch", mapOf("index" to i)) },
+                                    Modifier.fillMaxSize(), iconSize = (keyH * 0.4f).coerceIn(28.dp, 56.dp), labelLines = if (keyH >= 92.dp) 2 else 1)
+                                if (arranging) Box(
+                                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape).background(C.surface)
+                                        .border(1.dp, C.line, CircleShape).clickable(role = Role.Button) { send("remove_app", mapOf("index" to i)) },
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Outlined.Close, "Remove ${item.name}", tint = C.textHi, modifier = Modifier.size(16.dp)) }
+                            }
+                        }
                     }
-                    item { AddKey({ adding = true; loadInstalled(false) }, Modifier.height(keyH)) }
+                }
+                if (arranging) Row(
+                    Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(28.dp)).background(C.surface)
+                        .border(1.dp, C.line, RoundedCornerShape(28.dp)).padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Drag keys to reorder · tap one to edit", style = T.text, color = C.textMid, modifier = Modifier.padding(horizontal = 14.dp))
+                    PrimaryButton("Done", { arranging = false }, Modifier.width(104.dp))
                 }
             }
             if (showClip) ClipPanel(latestClip, copyToPhone, openClipboard, Modifier.width(232.dp).fillMaxHeight())

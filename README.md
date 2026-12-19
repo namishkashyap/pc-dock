@@ -7,10 +7,10 @@ other PCs on your network and wake them. And tap to lock, sleep, change the volu
 screen, end processes or start and stop Docker containers.
 
 - **Windows app** (WinUI 3, Fluent 2) to set everything up and style the dock: theme, colours, background,
-  corners, type, what the home screen shows, the menu style, your apps, pages and screen behaviour. A live preview
-  shows the result, and your phone changes as you click.
-- **Native Android app** (Kotlin, Jetpack Compose). Full screen, landscape, always on, built for OLED,
-  in the same Fluent 2 design, following your Windows accent colour.
+  corners, type, the menu style, your apps, pages and screen behaviour. Arrange the phone's Home by dragging its
+  tiles around a live preview, and your phone changes as you drag.
+- **Native Android app** (Kotlin, Jetpack Compose). Full screen, landscape, always on, built for OLED.
+  Home is a bento grid of tiles: hold one and drag it somewhere else, or drag its corner to make it bigger.
 - **Small PC agent** (Python) that reads the sensors and runs the controls.
 - Works over **Wi-Fi** (the phone finds the PC by itself), over the **USB cable**, or from anywhere with
   [Tailscale](https://tailscale.com).
@@ -62,9 +62,9 @@ list and enter the pairing code.
 | Page | What you set |
 |---|---|
 | Overview | Agent status, pairing code (copy or make a new one), addresses, connected phones, live readings, preview |
-| Appearance | Theme (Fluent, Phosphor, Ice, Amber, Midnight, Paper), match the Windows accent, every colour, solid or gradient background, corner roundness, font, fixed-width numbers, text size |
-| Layout | The big reading (CPU or GPU temperature or load, memory, clock) as a number or a dial, history graph, which small readings and in what order, apps or buttons along the bottom, keys in a row, tiles or plain keys, pages, menu style (side bar, slim side bar, floating pill, tabs along the top), menu side, clock, spacing |
-| Apps | The phone's app keys: search the apps installed on this PC (Store apps too), add shortcut keys (screen record, snip, screenshot, task view, Game Bar, emoji…) or any file, folder or link; rename, reorder, remove |
+| Appearance | Theme (Bento, Fluent, Phosphor, Ice, Amber, Midnight, Paper), match the Windows accent, every colour including a second accent, solid, gradient or aurora background, corner roundness, font, fixed-width numbers, text size |
+| Layout | A drag-and-drop designer for Home: drag tiles to move them, drag a corner to resize, × to remove, add tiles (big reading, CPU, GPU, memory, disk, network, battery, volume, up time, this PC, clock, apps, buttons), grid size. Also what the big reading shows, number or dial, history graph, the buttons tile, keys in a row, pages, menu style (side bar, slim side bar, floating pill, tabs along the top), menu side, clock, spacing |
+| Apps | The phone's app keys as a grid: drag a key to reorder, click it to rename it or change what it opens, × to remove. Search the apps installed on this PC (Store apps too), add shortcut keys (screen record, snip, screenshot, task view, Game Bar, emoji…) or any file, folder or link |
 | Screen and connection | Update speed (up to 4 a second), °C or °F, warm and hot limits, dim timeout, burn-in protection, clipboard to the phone, start the agent with Windows |
 
 Every change is saved and reaches the phone at once. There is no Save button.
@@ -73,8 +73,8 @@ Every change is saved and reaches the phone at once. There is no Save button.
 
 | Screen | Shows | Controls |
 |---|---|---|
-| Home | A big reading (number or dial) with a 90-second graph, up to 6 small readings | Your first apps, or up to 6 buttons of your choice |
-| Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold to move or remove; add any installed app from the phone |
+| Home | Tiles you arrange yourself: a big reading with a 90-second graph, readings, this PC, a clock, your first apps or buttons | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
+| Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
 | Controls | Volume, brightness | Media keys, open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
 | Processes | Busiest processes | End task (hold to confirm) |

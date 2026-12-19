@@ -78,24 +78,41 @@ fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding: 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val view = LocalView.current
-    val fill by animateColorAsState(if (pressed) C.pressed else C.tile, tween(120), label = "card")
+    val fill by animateColorAsState(if (pressed) C.pressed else C.card, tween(120), label = "card")
+    val edge = C.line
     Column(
         modifier
             .clip(shape)
             .background(fill)
-            .border(1.dp, C.line, shape)
+            .then(if (C.aurora) Modifier.background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.035f), Color.Transparent))) else Modifier)
+            .border(1.dp, if (C.aurora) edge.copy(alpha = 0.7f) else edge, shape)
             .then(if (onClick != null) Modifier.clickable(interaction, null, role = Role.Button) { tap(view); onClick() } else Modifier)
             .padding(padding),
         content = content,
     )
 }
 
-/** Thin pill meter (Fluent: pills are for tracks). */
+/** Pill meter. On the aurora look it fills with a gradient into the second accent, with a soft glow at its tip. */
 @Composable
 fun Meter(fraction: Float, modifier: Modifier = Modifier, color: Color = C.accent) {
     val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(300, easing = FastOutSlowInEasing), label = "meter")
-    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.line)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(2.dp)).background(color))
+    val track = C.line
+    val aurora = C.aurora
+    val end = if (color == C.accent) C.accent2 else color
+    Canvas(modifier.fillMaxWidth().height(if (aurora) 8.dp else 4.dp)) {
+        val h = if (aurora) 6.dp.toPx() else size.height
+        val top = (size.height - h) / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
+        drawRoundRect(track, Offset(0f, top), Size(size.width, h), r)
+        val w = size.width * f
+        if (w < 1f) return@Canvas
+        if (aurora) {
+            val brush = Brush.horizontalGradient(listOf(color, end), startX = 0f, endX = size.width)
+            drawRoundRect(brush, Offset(0f, top - 1.dp.toPx()), Size(w, h + 2.dp.toPx()), r, alpha = 0.25f)
+            drawRoundRect(brush, Offset(0f, top), Size(w, h), r)
+        } else {
+            drawRoundRect(color, Offset(0f, top), Size(w, h), r)
+        }
     }
 }
 
@@ -110,8 +127,18 @@ fun Sparkline(
     minSpan: Float = 10f,
 ) {
     val baseColor = C.line
+    val aurora = C.aurora
+    val end = if (color == C.accent) C.accent2 else color
     Canvas(modifier) {
         val base = size.height - 0.5f
+        if (aurora) {
+            // A faint dotted scale at 25, 50 and 75 %: reads as an instrument, not decoration.
+            val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 6.dp.toPx()))
+            for (q in 1..3) {
+                val y = size.height * q / 4f
+                drawLine(baseColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dash)
+            }
+        }
         drawLine(baseColor, Offset(0f, base), Offset(size.width, base), strokeWidth = 1f)
         if (values.size < 2) return@Canvas
         val mid = (values.min() + values.max()) / 2
@@ -131,9 +158,25 @@ fun Sparkline(
             lineTo(x(0), size.height)
             close()
         }
-        drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), color.copy(alpha = 0f))))
-        drawPath(line, color, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
-        drawCircle(color, radius = 3.5.dp.toPx(), center = Offset(x(values.lastIndex), y(values.last())))
+        val tip = Offset(x(values.lastIndex), y(values.last()))
+        if (!aurora) {
+            drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), color.copy(alpha = 0f))))
+            drawPath(line, color, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+            drawCircle(color, radius = 3.5.dp.toPx(), center = tip)
+            return@Canvas
+        }
+        // Futuristic: a gradient line with a glow under it, a deep fade below, and a lit tip.
+        val stroke = Brush.horizontalGradient(listOf(color, end), startX = x(0), endX = size.width)
+        drawPath(area, Brush.verticalGradient(listOf(end.copy(alpha = 0.10f), color.copy(alpha = 0.26f), color.copy(alpha = 0f)),
+            startY = 0f, endY = size.height))
+        drawPath(line, stroke, alpha = 0.16f, style = Stroke(width = 10.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawPath(line, stroke, alpha = 0.30f, style = Stroke(width = 5.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawPath(line, stroke, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawLine(end.copy(alpha = 0.35f), Offset(tip.x, tip.y), Offset(tip.x, size.height), strokeWidth = 1.dp.toPx(),
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+        drawCircle(end.copy(alpha = 0.25f), radius = 9.dp.toPx(), center = tip)
+        drawCircle(end, radius = 4.dp.toPx(), center = tip)
+        drawCircle(Color.White, radius = 1.6.dp.toPx(), center = tip)
     }
 }
 
@@ -158,7 +201,7 @@ fun ActionTile(
         when {
             toggled -> if (pressed) C.accent.copy(alpha = 0.85f) else C.accent
             pressed -> C.pressed
-            else -> C.tile
+            else -> C.card
         }, tween(120), label = "tile",
     )
     val tint = when {
@@ -300,12 +343,32 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = T.section, color = C.textHi, modifier = modifier.padding(bottom = 8.dp))
 }
 
-/** Stacks children in a box that fills the dock's background: solid or a gentle vertical gradient. */
+/**
+ * Stacks children in a box that fills the dock's background: solid, a gentle vertical gradient, or the aurora:
+ * the first accent glowing from the top left, the second from the bottom right, over the base colour.
+ */
 @Composable
 fun DockBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val g = dev.pcdock.ui.theme.Dock.config.look.gradientTo
-    Box(
-        modifier.background(if (g != null) Brush.verticalGradient(listOf(C.bg, g)) else Brush.linearGradient(listOf(C.bg, C.bg))),
-        content = content,
-    )
+    val look = dev.pcdock.ui.theme.Dock.config.look
+    val g = look.gradientTo
+    val bg = C.bg
+    val a1 = C.accent
+    val a2 = C.accent2
+    val m = when {
+        look.aurora -> modifier.background(bg).drawBehind {
+            val r = size.maxDimension
+            drawRect(Brush.radialGradient(listOf(a1.copy(alpha = 0.30f), a1.copy(alpha = 0.08f), Color.Transparent),
+                center = Offset(size.width * 0.12f, -size.height * 0.15f), radius = r * 0.62f))
+            drawRect(Brush.radialGradient(listOf(a2.copy(alpha = 0.20f), a2.copy(alpha = 0.05f), Color.Transparent),
+                center = Offset(size.width * 0.95f, size.height * 1.1f), radius = r * 0.55f))
+            drawRect(Brush.radialGradient(listOf(lerpColor(a1, a2, 0.5f).copy(alpha = 0.07f), Color.Transparent),
+                center = Offset(size.width * 0.55f, size.height * 0.5f), radius = r * 0.4f))
+        }
+        g != null -> modifier.background(Brush.verticalGradient(listOf(bg, g)))
+        else -> modifier.background(bg)
+    }
+    Box(m, content = content)
 }
+
+fun lerpColor(a: Color, b: Color, t: Float) = Color(
+    red = a.red + (b.red - a.red) * t, green = a.green + (b.green - a.green) * t, blue = a.blue + (b.blue - a.blue) * t, alpha = 1f)

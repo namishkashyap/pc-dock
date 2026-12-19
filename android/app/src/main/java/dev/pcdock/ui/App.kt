@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -118,6 +119,8 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
 
     LaunchedEffect(cfg.behavior.dimAfterMin) { dimmer.idleMinutes = cfg.behavior.dimAfterMin }
     LaunchedEffect(Unit) { while (true) { delay(10_000); dimmer.check() } }
+    // Keep the ping in the top bar fresh.
+    LaunchedEffect(conn is Conn.Live) { while (conn is Conn.Live) { vm.ping(); delay(15_000) } }
 
     DockBackground(
         Modifier
@@ -150,12 +153,12 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
         } else {
             val live = conn is Conn.Live
             val railRight = cfg.layout.railRight
-            val select: (Dest) -> Unit = { destId = it.id }
+            val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false }
             val content: @Composable (Modifier) -> Unit = { m ->
                 Box(m) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
-                            Dest.Home -> HomeScreen(pc, stats, !live, history, send, { destId = it }, launcher, icons)
+                            Dest.Home -> HomeScreen(pc, stats, !live, history, send, { destId = it }, launcher, icons, latency)
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
                                 vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
                             Dest.Controls -> ControlsScreen(pc, stats, send)
@@ -171,7 +174,9 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
             }
             when (cfg.layout.navStyle) {
                 "tabs" -> Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
-                    TopTabs(dests, dest, select, live, pc.name)
+                    if (HomeEdit.editing && dest == Dest.Home) {
+                        EditBar(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)
+                    } else TopTabs(dests, dest, select, live, pc.name, latency)
                     content(Modifier.weight(1f).fillMaxWidth())
                 }
                 "floating" -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
@@ -255,39 +260,40 @@ private fun FloatingNav(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit,
     }
 }
 
-/** Text tabs along the top (concept 3, "Big picture shelf"), with the clock and the PC on the right. */
+/** Bento tabs along the top: the page you are on is a filled pill; the PC, its ping and the clock sit on the right. */
 @Composable
-private fun TopTabs(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String) {
+private fun TopTabs(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String, latency: Int?) {
     val now = rememberNow()
-    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        dests.filter { it != Dest.Settings }.forEach { d ->
-            val selected = d == dest
-            Column(
-                Modifier.fillMaxHeight().clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(d) }
-                    .padding(horizontal = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-            ) {
-                Text(d.label, style = if (selected) T.section else T.text, color = if (selected) C.textHi else C.textMid)
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.width(20.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) C.accent else C.bg.copy(alpha = 0f)))
-            }
-        }
+    Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        dests.filter { it != Dest.Settings }.forEach { d -> TabPill(d.label, d == dest) { onSelect(d) } }
+        TabPill("PCs", dest == Dest.Settings) { onSelect(Dest.Settings) }
         Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp))
-                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(Dest.Settings) }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (live) C.accent else C.warm))
-            Spacer(Modifier.width(8.dp))
-            Text(if (live) pcName else "Offline", style = T.text, color = if (dest == Dest.Settings) C.textHi else C.textMid, maxLines = 1)
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm))
+        Spacer(Modifier.width(8.dp))
+        Text(if (live) pcName else "Offline", style = T.body, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = 200.dp))
+        if (live && latency != null) {
+            Spacer(Modifier.width(16.dp))
+            Icon(Icons.Outlined.Wifi, null, tint = C.textMid, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("$latency ms", style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textMid, maxLines = 1, softWrap = false)
         }
         if (Dock.config.layout.showClock) {
-            Spacer(Modifier.width(12.dp))
-            Text(clockText(now), style = T.num, color = C.textHi)
+            Spacer(Modifier.width(20.dp))
+            Text(clockText(now), style = T.numM, color = C.textHi, maxLines = 1, softWrap = false)
         }
     }
+}
+
+@Composable
+private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val fill by animateColorAsState(if (selected) C.accent else C.accent.copy(alpha = 0f), tween(180), label = "tab")
+    Box(
+        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp)).background(fill)
+            .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = T.body, color = if (selected) C.onAccent else C.textMid, maxLines = 1) }
 }
 
 @Composable
