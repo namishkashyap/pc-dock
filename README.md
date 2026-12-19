@@ -4,27 +4,37 @@ Turn an Android phone into a live dock for your Windows PC. Stand the phone next
 temperature, load, memory, disk, network and battery at a glance, and tap to lock, sleep, change the
 volume, control music, dim the screen, open apps, end processes or start and stop Docker containers.
 
-- **Native Android app** (Kotlin, Jetpack Compose). Full screen, landscape, always on, built for OLED.
+- **Windows app** (WinUI 3, Fluent 2) to set everything up and style the dock: theme, colours, background,
+  corners, type, what the home screen shows, buttons, pages, shortcuts and screen behaviour. A live preview
+  shows the result, and your phone changes as you click.
+- **Native Android app** (Kotlin, Jetpack Compose). Full screen, landscape, always on, built for OLED,
+  in the same Fluent 2 design, following your Windows accent colour.
 - **Small PC agent** (Python) that reads the sensors and runs the controls.
 - Works over **Wi-Fi** (the phone finds the PC by itself), over the **USB cable**, or from anywhere with
   [Tailscale](https://tailscale.com).
-- Nothing leaves your network. The phone has to be paired with a 6-digit code before it can do anything.
+- Nothing leaves your network. The phone has to be paired with a 6-digit code before it can do anything,
+  and only the app on the PC itself can change settings.
 
-![Home](docs/screenshots/home.png)
+![The dock on a phone](docs/screenshots/home.png)
 ![Controls](docs/screenshots/controls.png)
+![The Windows app](docs/screenshots/windows-appearance.png)
 
 ## Quick start
 
-### 1. On the PC (Windows 10/11, Python 3.10+)
+### 1. On the PC (Windows 10 version 2004 or later, Python 3.10+ on PATH)
+
+Download `PCDock-windows-x64.zip` from [Releases](../../releases), unzip it anywhere and run **PCDock.exe**.
+The first time, it sets up the agent's Python environment in a window (a minute or so). After that the
+agent runs in the background, and the app's **Overview** shows the pairing code and the PC's address.
+When Windows Firewall asks, allow **private networks** so the phone can reach the PC over Wi-Fi.
+
+Without the Windows app, you can run just the agent:
 
 ```powershell
-git clone https://github.com/<you>/pc-dock
+git clone https://github.com/namishkashyap/pc-dock
 cd pc-dock\agent
 .\start-agent.bat
 ```
-
-The window shows the **pairing code** and the PC's address. When Windows Firewall asks, allow
-**private networks** so the phone can reach it over Wi-Fi.
 
 **CPU temperature:** Windows doesn't give CPU temperature to normal programs. Install and run
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (as administrator, it can
@@ -42,40 +52,30 @@ list and enter the pairing code.
 **Keep the phone on:** Developer options → *Stay awake* (screen stays on while charging), or
 `adb shell settings put global stay_on_while_plugged_in 7`.
 
-## What you can do
+## The Windows app
+
+| Page | What you set |
+|---|---|
+| Overview | Agent status, pairing code (copy or make a new one), addresses, connected phones, live readings, preview |
+| Appearance | Theme (Fluent, Phosphor, Ice, Amber, Midnight, Paper), match the Windows accent, every colour, solid or gradient background, corner roundness, font, fixed-width numbers, text size |
+| Layout | The big reading (CPU or GPU temperature or load, memory, clock), history graph, which small readings and in what order, the bottom buttons, pages, menu side, clock, spacing |
+| Shortcuts | The "Open on PC" buttons: apps, files, folders, links |
+| Screen and connection | Update speed (up to 4 a second), °C or °F, warm and hot limits, dim timeout, burn-in protection, start the agent with Windows |
+
+Every change is saved and reaches the phone at once. There is no Save button.
+
+## What the phone shows
 
 | Screen | Shows | Controls |
 |---|---|---|
-| Home | CPU temperature (or load) with a 90-second graph, GPU, memory, disk, network, battery | Lock, mute, play/pause, screen off |
+| Home | A big reading with a 90-second graph, up to 6 small readings | Up to 6 buttons of your choice |
 | Controls | Volume, brightness | Media keys, open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Processes | Busiest processes | End task (hold to confirm) |
 | Docker | Containers and their state | Start, stop, restart |
 
-## Configure the agent
+## Build it yourself
 
-`agent/config.json` is created on first run:
-
-```json
-{
-  "name": "My PC",
-  "port": 8765,
-  "discovery_port": 8766,
-  "pair_code": "123456",
-  "gpu_polling": true,
-  "apps": [
-    { "name": "File Explorer", "run": "explorer.exe" },
-    { "name": "Spotify", "run": "spotify:" },
-    { "name": "Projects", "run": "D:\\Projects" }
-  ]
-}
-```
-
-`run` can be a program, a folder, a file or a URL/protocol link. Restart the agent after editing.
-Set `gpu_polling` to `false` on laptops if you don't want the NVIDIA GPU woken for readings.
-
-## Build the Android app
-
-Needs JDK 17 and the Android SDK (platform 35).
+**Android** (JDK 17, Android SDK platform 35):
 
 ```powershell
 cd android
@@ -83,25 +83,35 @@ cd android
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
+**Windows app** (.NET 10 SDK; no Visual Studio needed):
+
+```powershell
+cd windows\PcDock
+dotnet build -c Debug -p:Platform=x64
+.\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\PCDock.exe
+```
+
+Run from the repository, it finds `agent\` by itself. `PCDock.exe --page appearance` opens straight on a page.
+
 ## Design
 
-The look follows a written design system in [docs/DESIGN.md](docs/DESIGN.md): true-black OLED background,
-IBM Plex Sans and Mono, one phosphor accent used only for "live" and "selected", and warm/hot colours that
-always come with a word. Screens use the tokens in `android/app/src/main/java/dev/pcdock/ui/theme/Theme.kt`;
-change them there to make your own theme.
+Both apps follow Microsoft's Fluent 2 design system: neutral surfaces, the accent only for selection and
+switched-on states, 1 px strokes instead of shadows, a 4 px grid and the Fluent type ramp. The tokens and the
+rules are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Protocol
 
-The app and the agent speak JSON over a WebSocket on port 8765; see the top of
+The apps and the agent speak JSON over a WebSocket on port 8765; see the top of
 [agent/pcdock/server.py](agent/pcdock/server.py). Discovery is a UDP broadcast of `PCDOCK_DISCOVER` on
-port 8766. Anything that speaks this protocol can be a client (a tablet, an e-ink display, a web page).
+port 8766. The dock's look and layout travel as `{"type":"dock","config":{...}}`, defined in
+[agent/pcdock/dockconfig.py](agent/pcdock/dockconfig.py). Anything that speaks this protocol can be a client
+(a tablet, an e-ink display, a web page).
 
 ## Roadmap
 
 - Home-screen widget and alerts ("CPU over 90 °C")
 - Linux and macOS agents
-- Tray icon and install-as-service for the agent
-- Themes you can switch in the app
+- An installer, and the agent bundled without needing Python
 
 ## License
 

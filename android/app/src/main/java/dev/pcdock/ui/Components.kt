@@ -1,6 +1,7 @@
 package dev.pcdock.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,10 +13,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,8 +45,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,78 +61,117 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.pcdock.ui.theme.C
+import dev.pcdock.ui.theme.S
 import dev.pcdock.ui.theme.T
 import kotlinx.coroutines.launch
 
-val TileShape = RoundedCornerShape(12.dp)
+val shape get() = RoundedCornerShape(S.radius)
 
-/** Thin horizontal meter. */
+private fun tap(view: android.view.View) = view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+
+/** Fluent card: tile fill with a 1 dp stroke (Windows outlines with strokes rather than key shadows). */
 @Composable
-fun Meter(fraction: Float, modifier: Modifier = Modifier, color: Color = C.textMid) {
+fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val view = LocalView.current
+    val fill by animateColorAsState(if (pressed) C.pressed else C.tile, tween(120), label = "card")
+    Column(
+        modifier
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, C.line, shape)
+            .then(if (onClick != null) Modifier.clickable(interaction, null, role = Role.Button) { tap(view); onClick() } else Modifier)
+            .padding(padding),
+        content = content,
+    )
+}
+
+/** Thin pill meter (Fluent: pills are for tracks). */
+@Composable
+fun Meter(fraction: Float, modifier: Modifier = Modifier, color: Color = C.accent) {
     val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(300, easing = FastOutSlowInEasing), label = "meter")
-    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.surfaceHi)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(color))
+    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.line)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(2.dp)).background(color))
     }
 }
 
-/** Last [capacity] samples, newest on the right. */
+/** Last [capacity] samples, newest on the right, with a soft area under the line. */
 @Composable
 fun Sparkline(
     values: List<Float>,
     modifier: Modifier = Modifier,
-    lineColor: Color = C.textMid,
-    dotColor: Color = C.textHi,
+    color: Color = C.accent,
     capacity: Int = 90,
     fixedRange: ClosedFloatingPointRange<Float>? = null,
     minSpan: Float = 10f,
 ) {
+    val baseColor = C.line
     Canvas(modifier) {
         val base = size.height - 0.5f
-        drawLine(C.line, Offset(0f, base), Offset(size.width, base), strokeWidth = 1f)
+        drawLine(baseColor, Offset(0f, base), Offset(size.width, base), strokeWidth = 1f)
         if (values.size < 2) return@Canvas
-        // Auto range never narrower than minSpan, so small wobbles stay small.
         val mid = (values.min() + values.max()) / 2
         val span = maxOf(values.max() - values.min() + 4f, minSpan)
         val lo = fixedRange?.start ?: (mid - span / 2)
         val hi = fixedRange?.endInclusive ?: (mid + span / 2)
         val range = (hi - lo).coerceAtLeast(1f)
         val step = size.width / (capacity - 1)
-        val pad = 4.dp.toPx()
+        val pad = 6.dp.toPx()
         fun x(i: Int) = size.width - (values.size - 1 - i) * step
-        fun y(v: Float) = pad + (size.height - 2 * pad) * (1f - (v - lo) / range)
-        val path = Path()
-        values.forEachIndexed { i, v -> if (i == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v)) }
-        drawPath(path, lineColor, style = Stroke(width = 1.5.dp.toPx(), join = StrokeJoin.Round))
-        drawCircle(dotColor, radius = 3.dp.toPx(), center = Offset(x(values.lastIndex), y(values.last())))
+        fun y(v: Float) = pad + (size.height - 2 * pad) * (1f - ((v - lo) / range).coerceIn(0f, 1f))
+        val line = Path()
+        values.forEachIndexed { i, v -> if (i == 0) line.moveTo(x(i), y(v)) else line.lineTo(x(i), y(v)) }
+        val area = Path().apply {
+            addPath(line)
+            lineTo(x(values.lastIndex), size.height)
+            lineTo(x(0), size.height)
+            close()
+        }
+        drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), color.copy(alpha = 0f))))
+        drawPath(line, color, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawCircle(color, radius = 3.5.dp.toPx(), center = Offset(x(values.lastIndex), y(values.last())))
     }
 }
 
-/** A tappable tile: icon + label, 56 dp tall. */
+/**
+ * Fluent button. [toggled] uses the accent fill (Fluent: brand colour marks selected states).
+ * [stacked] puts the icon above a short label for narrow buttons.
+ */
 @Composable
 fun ActionTile(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
+    toggled: Boolean = false,
     enabled: Boolean = true,
-    stacked: Boolean = false, // icon above a small label, for narrow tiles
+    stacked: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val view = LocalView.current
-    val tint = if (enabled) C.textHi else C.textLow
+    val fill by animateColorAsState(
+        when {
+            toggled -> if (pressed) C.accent.copy(alpha = 0.85f) else C.accent
+            pressed -> C.pressed
+            else -> C.tile
+        }, tween(120), label = "tile",
+    )
+    val tint = when {
+        !enabled -> C.textLow
+        toggled -> C.onAccent
+        else -> C.textHi
+    }
     val base = modifier
-        .heightIn(min = if (stacked) 64.dp else 56.dp)
-        .clip(TileShape)
-        .background(if (pressed) C.line else C.surfaceHi)
-        .then(if (selected) Modifier.border(1.dp, C.accent, TileShape) else Modifier)
-        .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            onClick()
-        }
+        .heightIn(min = if (stacked) S.tileHeight else 52.dp)
+        .clip(shape)
+        .background(fill)
+        .then(if (!toggled) Modifier.border(1.dp, C.line, shape) else Modifier)
+        .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) { tap(view); onClick() }
     if (stacked) {
         Column(base.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
@@ -136,11 +181,26 @@ fun ActionTile(
         }
     } else {
         Row(base.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Text(label, style = T.text, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/** The one primary action on a screen: accent fill. */
+@Composable
+fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val view = LocalView.current
+    Box(
+        modifier.heightIn(min = 52.dp).clip(shape)
+            .background(if (!enabled) C.tile else if (pressed) C.accent.copy(alpha = 0.85f) else C.accent)
+            .then(if (!enabled) Modifier.border(1.dp, C.line, shape) else Modifier)
+            .clickable(interaction, null, enabled = enabled, role = Role.Button) { tap(view); onClick() },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = T.section, color = if (enabled) C.onAccent else C.textLow) }
 }
 
 /** Destructive action: press and hold for 900 ms. Letting go early cancels. */
@@ -159,11 +219,10 @@ fun HoldButton(
     Box(
         modifier
             .heightIn(min = 56.dp)
-            .clip(TileShape)
-            .border(1.dp, color.copy(alpha = 0.55f), TileShape)
-            .drawBehind {
-                drawRect(color.copy(alpha = 0.22f), size = Size(size.width * progress.value, size.height))
-            }
+            .clip(shape)
+            .background(C.tile)
+            .border(1.dp, color.copy(alpha = 0.6f), shape)
+            .drawBehind { drawRect(color.copy(alpha = 0.25f), size = Size(size.width * progress.value, size.height)) }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick(label) { confirm(); true }
@@ -187,7 +246,7 @@ fun HoldButton(
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(label, style = T.text, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -197,27 +256,56 @@ fun HoldButton(
     }
 }
 
+/** Fluent slider: 4 dp track, round thumb with an accent centre that grows while you hold it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DockSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
+    val dragged by interaction.collectIsDraggedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val inner by animateFloatAsState(if (dragged || pressed) 0.72f else 0.55f, tween(120), label = "thumb")
+    val accent = if (enabled) C.accent else C.textLow
+    val ring = C.tile
+    val stroke = C.line
+    val track = C.line
     Slider(
         value = value,
         onValueChange = onChange,
         onValueChangeFinished = onDone,
         valueRange = 0f..100f,
         enabled = enabled,
-        modifier = modifier.height(48.dp),
-        colors = SliderDefaults.colors(
-            thumbColor = C.textHi,
-            activeTrackColor = C.accent,
-            inactiveTrackColor = C.surfaceHi,
-            disabledThumbColor = C.textLow,
-            disabledActiveTrackColor = C.line,
-            disabledInactiveTrackColor = C.surfaceHi,
-        ),
+        interactionSource = interaction,
+        modifier = modifier.height(44.dp),
+        thumb = {
+            Canvas(Modifier.size(22.dp)) {
+                drawCircle(stroke, radius = size.minDimension / 2)
+                drawCircle(ring, radius = size.minDimension / 2 - 1.dp.toPx())
+                drawCircle(accent, radius = size.minDimension / 2 * inner)
+            }
+        },
+        track = { state ->
+            val f = ((state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                drawRoundRect(track, cornerRadius = r)
+                drawRoundRect(accent, size = Size(size.width * f, size.height), cornerRadius = r)
+            }
+        },
     )
 }
 
+/** Fluent "Body strong" group header. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = T.section, color = C.textMid, modifier = modifier.padding(bottom = 8.dp))
+    Text(text, style = T.section, color = C.textHi, modifier = modifier.padding(bottom = 8.dp))
+}
+
+/** Stacks children in a box that fills the dock's background: solid or a gentle vertical gradient. */
+@Composable
+fun DockBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val g = dev.pcdock.ui.theme.Dock.config.look.gradientTo
+    Box(
+        modifier.background(if (g != null) Brush.verticalGradient(listOf(C.bg, g)) else Brush.linearGradient(listOf(C.bg, C.bg))),
+        content = content,
+    )
 }

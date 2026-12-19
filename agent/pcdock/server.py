@@ -1,41 +1,56 @@
-"""WebSocket server the phone connects to, plus a UDP responder so the phone can find the PC on Wi-Fi.
+"""WebSocket server the phone and the Windows app connect to, plus a UDP responder so phones can find the PC.
 
 Protocol (JSON text frames):
-  phone -> {"type":"hello","code":"123456","app":"pcdock-android/1"}
-  agent -> {"type":"welcome", ...PC info...}   or {"type":"denied","reason":...}
-  agent -> {"type":"stats",...} every second, {"type":"procs",...} every 3 s
-  phone -> {"type":"cmd","id":7,"action":"lock","args":{}}
-  agent -> {"type":"result","id":7,"ok":true,"message":"Locked"}
+  client -> {"type":"hello","code":"123456","app":"pcdock-android/0.2","role":"dock"|"admin"}
+  agent  -> {"type":"welcome", ...PC info...}   or {"type":"denied","reason":...}
+  agent  -> {"type":"dock","config":{...}}      on connect and whenever the look/layout changes
+  agent  -> {"type":"stats",...} every refreshMs, {"type":"procs",...} every 3 s
+  client -> {"type":"cmd","id":7,"action":"lock","args":{}}
+  agent  -> {"type":"result","id":7,"ok":true,"message":"Locked"}
+Admin (the Windows app, from this PC only) can also: set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code,
+and receives {"type":"clients","items":[...]} when phones come and go.
 """
 import asyncio
 import json
 import platform
+import secrets
 import socket
 import time
 
 from websockets.asyncio.server import broadcast, serve
 from websockets.exceptions import ConnectionClosed
 
-from . import controls
+from . import config as config_store
+from . import controls, dockconfig
 from .sensors import SensorThread, Stats
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets"}
+REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
+
+
+class Client:
+    def __init__(self, ws, ip, app, role):
+        self.ws, self.ip, self.app, self.role = ws, ip, app, role
+        self.since = time.time()
 
 
 class Agent:
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.cfg["dock"] = dockconfig.validate(cfg.get("dock"))
         self.sensors = SensorThread(cfg.get("gpu_polling", True))
         self.stats = Stats(self.sensors)
         self.audio = controls.Audio()
-        self.clients = set()
+        self.clients: dict = {}  # ws -> Client
         self._failed = {}
+        self._dock_eff = dockconfig.effective(self.cfg["dock"])
 
     # ---------- info ----------
 
-    def welcome(self) -> dict:
+    def welcome(self, role: str) -> dict:
         gpu = self.sensors.gpu or {}
-        return {
+        msg = {
             "type": "welcome",
             "version": VERSION,
             "name": self.cfg["name"],
@@ -45,12 +60,38 @@ class Agent:
             "gpu": gpu.get("name"),
             "apps": [a["name"] for a in self.cfg["apps"]],
         }
+        if role == "admin":
+            msg.update(port=self.cfg["port"], addresses=local_ips(), pair_code=self.cfg["pair_code"])
+        return msg
+
+    def dock_msg(self) -> str:
+        return json.dumps({"type": "dock", "config": self._dock_eff})
+
+    def clients_msg(self) -> str:
+        items = [{"ip": c.ip, "app": c.app, "since": int(c.since)} for c in self.clients.values() if c.role != "admin"]
+        return json.dumps({"type": "clients", "items": items})
+
+    def _send_all(self, text: str, role: str = None):
+        targets = [c.ws for c in self.clients.values() if role is None or c.role == role]
+        if targets:
+            broadcast(targets, text)
+
+    def _dock_changed(self):
+        config_store.save(self.cfg)
+        self._dock_eff = dockconfig.effective(self.cfg["dock"])
+        self._send_all(self.dock_msg())
+
+    def _stats_text(self) -> str:
+        return json.dumps(self.stats.snapshot(self.audio.state()))
 
     # ---------- commands ----------
 
-    async def run_cmd(self, action: str, args: dict):
+    async def run_cmd(self, client: Client, action: str, args: dict):
         loop = asyncio.get_running_loop()
         blocking = lambda fn, *a: loop.run_in_executor(None, fn, *a)
+
+        if action in ADMIN_ACTIONS and client.role != "admin":
+            raise PermissionError("Only the PC Dock app on this PC can change that")
 
         if action in controls.VK:
             controls.press(controls.VK[action])
@@ -61,9 +102,11 @@ class Agent:
             return f"Volume {int(args['level'])}%"
         if action == "toggle_mute":
             self.audio.toggle_mute()
-            return "Unmuted" if not (self.audio.state() or {}).get("muted") else "Muted"
+            return "Muted" if (self.audio.state() or {}).get("muted") else "Unmuted"
         if action == "brightness":
-            return await blocking(controls.set_brightness, int(args["level"]))
+            msg = await blocking(controls.set_brightness, int(args["level"]))
+            self.sensors.brightness = int(args["level"])
+            return msg
         if action == "screen_off":
             return controls.screen_off()
         if action == "lock":
@@ -82,6 +125,47 @@ class Agent:
             return await blocking(controls.docker_list)
         if action in ("docker_start", "docker_stop", "docker_restart"):
             return await blocking(controls.docker_action, action.split("_")[1], str(args["id"]))
+        if action == "get_dock":
+            return {"type": "dock", "config": self._dock_eff}
+
+        # ---- admin ----
+        if action == "set_dock":
+            self.cfg["dock"] = dockconfig.merge(self.cfg["dock"], args.get("patch") or {})
+            self._dock_changed()
+            return None
+        if action == "apply_preset":
+            name = args.get("name")
+            if name not in dockconfig.PRESETS:
+                raise ValueError("Unknown preset")
+            self.cfg["dock"]["theme"]["preset"] = name
+            self.cfg["dock"]["theme"]["colors"] = dict(dockconfig.PRESETS[name])
+            self.cfg["dock"]["theme"]["accentFromWindows"] = name == "Fluent"
+            self.cfg["dock"] = dockconfig.validate(self.cfg["dock"])
+            self._dock_changed()
+            return f"{name} applied"
+        if action == "reset_dock":
+            self.cfg["dock"] = dockconfig.validate({})
+            self._dock_changed()
+            return "Reset to default"
+        if action == "get_presets":
+            return {"type": "presets", "items": dockconfig.PRESETS}
+        if action == "get_apps":
+            return {"type": "apps_full", "items": self.cfg["apps"]}
+        if action == "set_apps":
+            apps = []
+            for a in (args.get("apps") or [])[:24]:
+                name, run = str(a.get("name", "")).strip()[:40], str(a.get("run", "")).strip()[:400]
+                if name and run:
+                    apps.append({"name": name, "run": run})
+            self.cfg["apps"] = apps
+            config_store.save(self.cfg)
+            names = json.dumps({"type": "apps", "items": [a["name"] for a in apps]})
+            self._send_all(names)
+            return "Shortcuts saved"
+        if action == "new_pair_code":
+            self.cfg["pair_code"] = f"{secrets.randbelow(10**6):06d}"
+            config_store.save(self.cfg)
+            return {"type": "pair_code", "code": self.cfg["pair_code"]}
         raise ValueError(f"Unknown action: {action}")
 
     # ---------- connection ----------
@@ -102,10 +186,15 @@ class Agent:
                 pass
             return
         self._failed.pop(ip, None)
-        print(f"[dock] phone connected from {ip}")
-        await ws.send(json.dumps(self.welcome()))
-        await ws.send(json.dumps(self.stats.snapshot(self.audio.state())))
-        self.clients.add(ws)
+        # Admin (settings) access only from this PC itself.
+        role = "admin" if hello.get("role") == "admin" and ip in ("127.0.0.1", "::1") else "dock"
+        client = Client(ws, ip, str(hello.get("app", "?"))[:40], role)
+        print(f"[dock] {role} connected from {ip} ({client.app})")
+        await ws.send(json.dumps(self.welcome(role)))
+        await ws.send(self.dock_msg())
+        await ws.send(self._stats_text())
+        self.clients[ws] = client
+        self._send_all(self.clients_msg(), role="admin")
         try:
             async for raw in ws:
                 try:
@@ -114,35 +203,47 @@ class Agent:
                     continue
                 if msg.get("type") != "cmd":
                     continue
-                reply = {"type": "result", "id": msg.get("id"), "action": msg.get("action")}
+                action = msg.get("action", "")
+                reply = {"type": "result", "id": msg.get("id"), "action": action}
                 try:
-                    out = await self.run_cmd(msg.get("action", ""), msg.get("args") or {})
-                    if isinstance(out, dict):  # a data reply (e.g. docker list)
+                    out = await self.run_cmd(client, action, msg.get("args") or {})
+                    if isinstance(out, dict):  # a data reply (docker list, presets...)
                         await ws.send(json.dumps(out))
                         out = None
                     reply.update(ok=True, message=out)
                 except Exception as e:
                     reply.update(ok=False, message=str(e) or e.__class__.__name__)
                 await ws.send(json.dumps(reply))
+                if action in REFRESHES_STATE:
+                    self._send_all(self._stats_text())  # show the new volume/brightness everywhere at once
         except ConnectionClosed:
             pass
         finally:
-            self.clients.discard(ws)
-            print(f"[dock] phone disconnected ({ip})")
+            self.clients.pop(ws, None)
+            self._send_all(self.clients_msg(), role="admin")
+            print(f"[dock] {role} disconnected ({ip})")
 
     async def pump(self):
-        tick = 0
+        last_procs = 0.0
+        last_accent = 0.0
         while True:
-            await asyncio.sleep(1)
+            await asyncio.sleep(self.cfg["dock"]["behavior"]["refreshMs"] / 1000)
             if not self.clients:
                 continue
-            broadcast(self.clients, json.dumps(self.stats.snapshot(self.audio.state())))
-            if tick % 3 == 0:
+            now = time.monotonic()
+            self._send_all(self._stats_text())
+            if now - last_procs >= 3:
+                last_procs = now
                 procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
-                broadcast(self.clients, json.dumps(procs))
-            if tick % 10 == 0:
+                self._send_all(json.dumps(procs))
                 self.audio.reset()  # pick up a changed default output device
-            tick += 1
+            if now - last_accent >= 5:
+                # Follow the Windows accent colour if the user changes it in Settings.
+                last_accent = now
+                eff = dockconfig.effective(self.cfg["dock"])
+                if eff != self._dock_eff:
+                    self._dock_eff = eff
+                    self._send_all(self.dock_msg())
 
 
 class Discovery(asyncio.DatagramProtocol):
@@ -174,11 +275,14 @@ def local_ips():
 
 async def main(cfg: dict):
     agent = Agent(cfg)
+    config_store.save(agent.cfg)
     agent.sensors.start()
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(lambda: Discovery(cfg), local_addr=("0.0.0.0", cfg["discovery_port"]),
                                         allow_broadcast=True)
-    async with serve(agent.handler, "0.0.0.0", cfg["port"], ping_interval=10, ping_timeout=10, max_size=2**16):
+    # compression=None: frames are tiny, so deflate only adds latency on Wi-Fi.
+    async with serve(agent.handler, "0.0.0.0", cfg["port"], ping_interval=10, ping_timeout=10,
+                     max_size=2**18, compression=None):
         print("")
         print(f"  PC Dock agent {VERSION} on {cfg['name']}")
         print(f"  Pairing code:  {cfg['pair_code']}")

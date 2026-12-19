@@ -1,6 +1,61 @@
 package dev.pcdock.data
 
+import androidx.compose.ui.graphics.Color
+import dev.pcdock.ui.theme.Behavior
+import dev.pcdock.ui.theme.DockConfig
+import dev.pcdock.ui.theme.Layout
+import dev.pcdock.ui.theme.Look
+import dev.pcdock.ui.theme.Palette
+import org.json.JSONArray
 import org.json.JSONObject
+
+private fun hex(s: String?, fallback: Color): Color =
+    runCatching { Color(android.graphics.Color.parseColor(s)) }.getOrDefault(fallback)
+
+private fun JSONArray?.strings(fallback: List<String>): List<String> =
+    this?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotBlank() } } ?: fallback
+
+/** The agent validates everything; this only maps it, falling back to defaults for anything missing. */
+internal fun parseDock(j: JSONObject): DockConfig {
+    val d = DockConfig.Default
+    val t = j.optJSONObject("theme") ?: JSONObject()
+    val c = t.optJSONObject("colors") ?: JSONObject()
+    val l = j.optJSONObject("layout") ?: JSONObject()
+    val b = j.optJSONObject("behavior") ?: JSONObject()
+    val p = d.look.palette
+    val palette = Palette(
+        bg = hex(c.optString("background"), p.bg), surface = hex(c.optString("surface"), p.surface),
+        tile = hex(c.optString("tile"), p.tile), line = hex(c.optString("line"), p.line),
+        textHi = hex(c.optString("text"), p.textHi), textMid = hex(c.optString("textMuted"), p.textMid),
+        textLow = hex(c.optString("textFaint"), p.textLow), accent = hex(c.optString("accent"), p.accent),
+        onAccent = hex(c.optString("onAccent"), p.onAccent), warm = hex(c.optString("warm"), p.warm), hot = hex(c.optString("hot"), p.hot),
+    )
+    return DockConfig(
+        Look(
+            palette = palette,
+            gradientTo = if (t.optString("backgroundStyle") == "gradient") hex(t.optString("gradientTo"), palette.bg) else null,
+            radius = t.optInt("radius", d.look.radius),
+            font = t.optString("font", d.look.font),
+            monoNumbers = t.optBoolean("monoNumbers", d.look.monoNumbers),
+            scale = t.optDouble("fontScale", 1.0).toFloat(),
+        ),
+        Layout(
+            hero = l.optString("hero", d.layout.hero),
+            heroGraph = l.optBoolean("heroGraph", d.layout.heroGraph),
+            readouts = l.optJSONArray("readouts").strings(d.layout.readouts),
+            quickActions = l.optJSONArray("quickActions").strings(d.layout.quickActions),
+            pages = l.optJSONArray("pages").strings(d.layout.pages),
+            railRight = l.optString("railSide") == "right",
+            showClock = l.optBoolean("showClock", true),
+            compact = l.optString("density") == "compact",
+        ),
+        Behavior(
+            refreshMs = b.optInt("refreshMs", 1000), dimAfterMin = b.optInt("dimAfterMin", 5),
+            burnInShift = b.optBoolean("burnInShift", true), fahrenheit = b.optString("tempUnit") == "F",
+            warmAt = b.optInt("warmAt", 70), hotAt = b.optInt("hotAt", 85),
+        ),
+    )
+}
 
 data class Welcome(
     val name: String, val os: String, val cpu: String, val cores: Int,

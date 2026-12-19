@@ -1,76 +1,96 @@
-# PC Dock — design
+# PC Dock: design
 
-Built with the ui-deslop and ui-ux-pro-max rules. Every token below lives in
-`android/app/src/main/java/dev/pcdock/ui/theme/Theme.kt`; screens use the tokens, never raw values.
+PC Dock follows Microsoft's [Fluent 2](https://fluent2.microsoft.design/) design system on both sides.
+The Windows app uses WinUI 3, which implements Fluent 2 natively. The phone dock uses the same tokens,
+so the two look like one product.
+
+## One config, two screens
+
+Everything you can change lives in one object, `dock` in `agent/config.json`, defined and validated by
+`agent/pcdock/dockconfig.py`. The Windows app edits it; the agent checks it, saves it and pushes it to
+every connected phone; the phone redraws at once (`android/.../ui/theme/Theme.kt` reads every colour,
+size and layout choice from it). The Windows app's live preview draws the same config by the same rules
+(`windows/PcDock/Controls/PhonePreview.cs`).
+
+```
+Windows app --set_dock(patch)--> agent --validate, save--> {"type":"dock"} --> every phone
+```
+
+Edits are batched for 60 ms, so dragging a slider or a colour picker sends about 16 updates a second.
 
 ## Decide first
 
 - **Who and what for:** someone with a phone stood next to their PC. They glance at it to answer
   "is my PC OK?" and reach over to do one thing: pause music, lock, turn the volume down.
-- **The one element that matters most:** CPU temperature. It is the biggest thing on the home
-  screen; everything else is visibly quieter.
-- **Character: instrument, calm, precise.**
-  - *Instrument* → numbers in IBM Plex Mono with tabular figures; thin bars and ticks, no donut gauges.
-  - *Calm* → true black OLED background, greys for almost everything; colour appears only when
-    something needs attention (warm or hot), or to show where you are.
-  - *Precise* → hairline 1 dp dividers instead of cards, small 8–12 dp radii, aligned edges.
-- **Real content:** "62°", "Intel i7-11800H", "RTX 3050 Ti", "41.2 / 63.7 GB", "↓ 3.4 MB/s".
-  Empty state: no PC found. Error state: PC went away (shows last values, greyed, "Reconnecting").
+- **The most important element:** one big reading (CPU temperature by default). Everything else is quieter.
+- **Character: native, calm, precise.**
+  - *Native:* Fluent 2 neutrals, the user's own Windows accent, Segoe UI Variable on the PC and the
+    platform font (Roboto) on Android, as Fluent asks.
+  - *Calm:* neutral surfaces carry almost everything. The accent marks only selection, graphs and
+    switched-on buttons. Warm and hot colours appear only when a temperature needs attention.
+  - *Precise:* 1 px strokes instead of shadows (Windows elevation), a 4 px spacing grid, tabular figures.
 
-## Tokens
+## Colour tokens (Fluent alias roles)
 
-| Token | Value | Use |
+| Token | Fluent default (dark) | Used for |
 |---|---|---|
-| `bg` | `#000000` | Background. True black is deliberate: OLED pixels off = no burn-in, no power. |
-| `surface` | `#0E0F10` | Rail, pressed areas |
-| `surfaceHi` | `#17191B` | Tiles, slider track |
-| `line` | `#24272A` | 1 dp hairlines |
-| `textHi` | `#ECEDEE` | Values (not pure white: less burn-in) |
-| `textMid` | `#A3A8AD` | Labels (≈8:1 on black) |
-| `textLow` | `#767C82` | Units, hints (≈4.9:1) |
-| `accent` | `#C6F36B` | Phosphor green-yellow: "live" dot, selected nav, slider fill. Nothing else. |
-| `warm` | `#F5B942` | Temperature 70–84 °C, always with the word "Warm" |
-| `hot` | `#FF6A4D` | Temperature ≥ 85 °C ("Hot") and destructive actions |
+| `background` | `#0A0A0A` | Behind everything |
+| `surface` | `#141414` | Navigation rail |
+| `tile` | `#242424` | Cards and button fills |
+| `line` | `#383838` | 1 px card strokes, dividers, meter tracks |
+| `text` | `#FFFFFF` | Values and headings |
+| `textMuted` | `#D6D6D6` | Labels and details |
+| `textFaint` | `#ADADAD` | Hints, offline readings |
+| `accent` | Windows accent (Light 2), e.g. `#4CC2FF` | Selected nav item, graphs, meters, switched-on buttons |
+| `onAccent` | black or white, by contrast | Text on accent fills |
+| `warm` / `hot` | `#FCE100` / `#FF99A4` | Temperatures past the limits, always with the word "Warm" or "Hot" |
 
-Why that accent: an instrument display's phosphor, and it can't be confused with the warm/hot scale.
+Fluent's rules, applied: neutrals for surfaces; the brand colour only for interactive and selected
+states, never large areas; semantic colours only for status and always with text; on dark themes,
+controls get lighter as you press them (pressed = tile mixed 8 % toward white).
 
-**Type** (6 sizes): Plex Sans 12 / 14 / 16 / 20 for labels and text; Plex Mono 20 / 32 / 56 for numbers.
-Two weights per family. Small labels are sentence case, not all caps.
+With **Match my Windows accent colour** on, the agent reads the accent palette from
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent` every 5 seconds and pushes changes,
+so the phone follows Windows Settings › Personalization › Colors.
 
-**Spacing:** 4, 8, 12, 16, 24, 32. **Radius:** 4 (bars), 8 (inputs), 12 (tiles). No shadows: on black,
-elevation is shown by a lighter surface.
+Presets: Fluent (default), Phosphor, Ice, Amber, Midnight, Paper (light). Any colour can be overridden.
 
-**Icons:** Material Symbols *Outlined* only, 24 dp, always with a text label.
+## Type
 
-**Motion:** bars and numbers ease to new values in 300 ms; screens cross-fade in 200 ms;
-hold-to-confirm fills over 900 ms. Nothing else moves.
+The Fluent 2 ramp, scaled by the user's text size (80–140 %):
 
-## Layout (landscape, 914 × 411 dp on a Pixel 7a)
+| Role | Size / line height | Weight |
+|---|---|---|
+| Caption | 12 / 16 | Regular |
+| Body | 14 / 20 | Regular; Body strong is SemiBold |
+| Body large | 16 / 22 | Regular |
+| Title | 20 / 26 | SemiBold (readings, "Warm") |
+| Large title | 34 / 40 | SemiBold |
+| Display | 60 / 68 | SemiBold (the big reading) |
 
-```
-┌──────┬─────────────────────────────────────────────────────────────┐
-│ 14:32│  CPU                          │ GPU      48°   12%  ▁▁▁▁   │
-│      │  62°  Warm                    │ Memory   41.2/63.7 GB ▆▆▆▁ │
-│ ◉ Hom│  ╱╲__╱╲_ (90 s temperature)   │ Disk C:  412/953 GB  ▆▆▁▁  │
-│ ○ Ctl│  Load 34%   Clock 4.2 GHz     │ Network  ↓ 3.4  ↑ 0.2 MB/s │
-│ ○ Prc│                               │ Battery  100% plugged in   │
-│ ○ Dkr│ ───────────────────────────────────────────────────────────│
-│  ⚙   │ [Lock] [Mute] [Play/pause] [Screen off]                     │
-└──────┴─────────────────────────────────────────────────────────────┘
-```
+Font: system (Roboto) or IBM Plex Sans. Numbers use tabular figures, or IBM Plex Mono if chosen.
+Sentence case everywhere.
 
-- **Rail** (left, 88 dp): clock on top, four destinations with icon + label, settings at the bottom.
-  It is the only navigation; there is no top bar.
-- **Home:** CPU hero (left), a list of secondary readouts (right, label left / value right / thin bar),
-  and four quick actions along the bottom where the thumb rests.
-- **Controls:** Sound (volume slider, mute, previous/play/next), Display (brightness slider, screen off),
-  Apps (launch tiles from the PC's `config.json`), Power (lock, sleep, then restart and shut down
-  separated and in `hot`, hold to confirm, with 10 s to cancel).
-- **Processes:** top processes by CPU; tap a row, then hold "End task".
-- **Docker:** containers with state; start / stop / restart.
+## Shape and space
 
-## Always-on rules (OLED)
+- Corner radius: 8 by default (Fluent "Large"), adjustable 0–24. The rail selection uses min(radius, 8).
+- Strokes: 1 px on cards and buttons. The selected nav item adds a 3 × 18 accent pill, as in NavigationView.
+- Spacing: 4 px grid. Page padding 24 (compact 16), gaps 12 (compact 8).
+- Touch targets: at least 52 dp tall; rail items 56 dp.
 
-- Content shifts by up to 2 dp every 2 minutes so static pixels don't burn in.
-- After 5 minutes without a touch the screen dims; the first touch only wakes it.
-- Destructive actions are never one tap: hold to confirm, and shutdown/restart can be cancelled for 10 s.
+## Always-on rules (phone)
+
+- The screen stays on. After N minutes without a touch it dims to 2 % brightness, and the waking touch
+  never presses anything.
+- Burn-in protection moves everything by up to 2 dp every 2 minutes.
+- Destructive actions (restart, shut down, end task) need a 0.9 s hold, and a shutdown can be cancelled.
+- When the PC goes away, readings grey out and the PC item in the rail says "Offline".
+
+## Speed
+
+- WebSocket frames are small JSON messages, sent without compression.
+- Volume and brightness changes push a fresh reading to every client at once instead of waiting for
+  the next tick.
+- The phone holds a low-latency Wi-Fi lock while the dock is on screen, so the radio doesn't doze
+  between updates.
+- Update speed is adjustable from 4 times a second to once every 2 seconds.

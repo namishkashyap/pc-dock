@@ -18,3 +18,12 @@ android/.kotlin/
 # general
 .DS_Store
 Thumbs.db
+
+# Windows app build output
+windows/**/bin/
+windows/**/obj/
+*.user
+
+# Agent log when started without a console
+agent/agent.log
+windows/publish/

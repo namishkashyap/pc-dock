@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="PcDock.Pages.AppearancePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:c="using:PcDock.Controls">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="PreviewColumn" Width="460" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer>
+            <StackPanel Padding="36,20,24,36" MaxWidth="860" Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock Text="Appearance" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                           Text="Colours, background and type on your phone. Every change shows on the phone as you make it." />
+                <c:PhonePreview x:Name="InlinePreview" MaxHeight="230" Margin="0,16,0,0" HorizontalAlignment="Left" Visibility="Collapsed" />
+
+                <TextBlock Text="Theme" Style="{StaticResource GroupHeaderStyle}" />
+                <GridView x:Name="PresetGrid" SelectionMode="Single" SelectionChanged="OnPresetChosen"
+                          AutomationProperties.Name="Themes" Margin="-4,0,0,0" />
+
+                <tk:SettingsCard Header="Match my Windows accent colour"
+                                 Description="Uses the accent from Windows Settings, and follows it when you change it there.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE771;" /></tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="WindowsAccent" Toggled="OnWindowsAccent" />
+                </tk:SettingsCard>
+
+                <tk:SettingsExpander x:Name="ColorsExpander" Header="Colours"
+                                     Description="Fine-tune each colour. Changing one makes your own theme.">
+                    <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE790;" /></tk:SettingsExpander.HeaderIcon>
+                </tk:SettingsExpander>
+
+                <TextBlock Text="Background" Style="{StaticResource GroupHeaderStyle}" />
+                <tk:SettingsCard Header="Background style" Description="A solid colour, or a gentle fade from top to bottom.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE771;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="BackgroundStyle" SelectionChanged="OnBackgroundStyle" MinWidth="160">
+                        <ComboBoxItem Content="Solid" Tag="solid" />
+                        <ComboBoxItem Content="Gradient" Tag="gradient" />
+                    </ComboBox>
+                </tk:SettingsCard>
+                <tk:SettingsCard x:Name="GradientCard" Header="Gradient bottom colour" Description="The fade ends in this colour.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7F4;" /></tk:SettingsCard.HeaderIcon>
+                    <Button x:Name="GradientButton" Style="{StaticResource ColorSwatchButtonStyle}" />
+                </tk:SettingsCard>
+
+                <TextBlock Text="Shape and text" Style="{StaticResource GroupHeaderStyle}" />
+                <tk:SettingsCard Header="Corner roundness" Description="0 is square. Windows uses 8.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xF16B;" /></tk:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Slider x:Name="RadiusSlider" Minimum="0" Maximum="24" StepFrequency="2" TickFrequency="4" Width="200"
+                                ValueChanged="OnRadius" AutomationProperties.Name="Corner roundness" />
+                        <TextBlock x:Name="RadiusText" MinWidth="44" VerticalAlignment="Center" />
+                    </StackPanel>
+                </tk:SettingsCard>
+                <tk:SettingsCard Header="Font" Description="The phone's own font matches Fluent on Android.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8D2;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="FontBox" SelectionChanged="OnFont" MinWidth="200">
+                        <ComboBoxItem Content="System font (Roboto)" Tag="system" />
+                        <ComboBoxItem Content="IBM Plex Sans" Tag="plex" />
+                    </ComboBox>
+                </tk:SettingsCard>
+                <tk:SettingsCard Header="Fixed-width numbers" Description="Digits use a monospaced font, so readings don't shift as they change.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8EF;" /></tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="MonoNumbers" Toggled="OnMonoNumbers" />
+                </tk:SettingsCard>
+                <tk:SettingsCard Header="Text size">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8E9;" /></tk:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Slider x:Name="ScaleSlider" Minimum="80" Maximum="140" StepFrequency="5" TickFrequency="10" Width="200"
+                                ValueChanged="OnScale" AutomationProperties.Name="Text size" />
+                        <TextBlock x:Name="ScaleText" MinWidth="44" VerticalAlignment="Center" />
+                    </StackPanel>
+                </tk:SettingsCard>
+
+                <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+                    <Button Content="Reset look and layout">
+                        <Button.Flyout>
+                            <Flyout x:Name="ResetFlyout">
+                                <StackPanel Spacing="12" MaxWidth="320">
+                                    <TextBlock TextWrapping="Wrap" Text="Go back to the Fluent theme and the default layout on your phone?" />
+                                    <Button Style="{StaticResource AccentButtonStyle}" Content="Reset" Click="OnReset" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel x:Name="PreviewPane" Grid.Column="1" Padding="0,76,36,24" Spacing="10">
+            <c:PhonePreview />
+            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="Wrap" HorizontalAlignment="Center"
+                       Text="Live preview with this PC's real readings" />
+        </StackPanel>
+    </Grid>
+</Page>

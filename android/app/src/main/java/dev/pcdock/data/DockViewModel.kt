@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.pcdock.ui.theme.Dock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,8 +59,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
 
     val conn = MutableStateFlow<Conn>(Conn.Idle)
     val stats = MutableStateFlow<Stats?>(null)
-    val tempHistory = MutableStateFlow<List<Float>>(emptyList())
-    val loadHistory = MutableStateFlow<List<Float>>(emptyList())
+    /** Last 90 samples of each metric a hero can show: cpu_temp, cpu_load, gpu_temp, gpu_load, memory. */
+    val history = MutableStateFlow<Map<String, List<Float>>>(emptyMap())
     val procs = MutableStateFlow<List<Proc>>(emptyList())
     val docker = MutableStateFlow(DockerState())
     val notice = MutableStateFlow<Notice?>(null)
@@ -72,6 +73,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val savedCode: String get() = prefs.getString("code", "") ?: ""
 
     init {
+        // Use the last look the PC sent, so the dock looks right even before it reconnects.
+        prefs.getString("dock", null)?.let { saved -> runCatching { Dock.config = parseDock(JSONObject(saved)) } }
         if (savedHost.isNotBlank() && savedCode.isNotBlank()) {
             wantConnected = true
             open()
@@ -97,8 +100,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         ws = null
         lastWelcome = null
         stats.value = null
-        tempHistory.value = emptyList()
-        loadHistory.value = emptyList()
+        history.value = emptyMap()
         if (forget) prefs.edit().remove("code").apply()
         conn.value = Conn.Idle
         discover()
@@ -114,7 +116,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         val request = Request.Builder().url("ws://$host:$savedPort").build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "pcdock-android/0.1").toString())
+                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "pcdock-android/0.2").toString())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -165,8 +167,31 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             "stats" -> {
                 val s = parseStats(j)
                 stats.value = s
-                s.cpuTemp?.let { t -> tempHistory.update { (it + t.toFloat()).takeLast(HISTORY) } }
-                loadHistory.update { (it + s.cpuLoad.toFloat()).takeLast(HISTORY) }
+                val sample = buildMap {
+                    s.cpuTemp?.let { put("cpu_temp", it.toFloat()) }
+                    put("cpu_load", s.cpuLoad.toFloat())
+                    s.gpu?.temp?.let { put("gpu_temp", it.toFloat()) }
+                    s.gpu?.load?.let { put("gpu_load", it.toFloat()) }
+                    put("memory", (100 * s.memUsed / s.memTotal).toFloat())
+                }
+                history.update { old ->
+                    val out = old.toMutableMap()
+                    sample.forEach { (k, v) -> out[k] = ((old[k] ?: emptyList()) + v).takeLast(HISTORY) }
+                    out
+                }
+            }
+            "dock" -> {
+                val cfg = j.optJSONObject("config") ?: return
+                val parsed = runCatching { parseDock(cfg) }.getOrNull() ?: return
+                prefs.edit().putString("dock", cfg.toString()).apply()
+                viewModelScope.launch(Dispatchers.Main) { Dock.config = parsed }
+            }
+            "apps" -> {
+                val a = j.optJSONArray("items") ?: return
+                val pc = lastWelcome ?: return
+                val updated = pc.copy(apps = List(a.length()) { a.getString(it) })
+                lastWelcome = updated
+                if (conn.value is Conn.Live) conn.value = Conn.Live(updated)
             }
             "procs" -> {
                 val a = j.optJSONArray("items") ?: return

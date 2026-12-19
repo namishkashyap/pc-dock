@@ -2,70 +2,175 @@ package dev.pcdock.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pcdock.R
+import java.util.Locale
 
-/** Colour tokens. See docs/DESIGN.md: screens use these, never raw hex. */
+/**
+ * Everything the PC can change about the dock. The Windows app edits it, the agent sends it, and every
+ * colour, size and layout choice on screen reads from [Dock.config]. Because that is Compose state,
+ * a change from the PC recomposes the screen immediately.
+ */
+data class Palette(
+    val bg: Color, val surface: Color, val tile: Color, val line: Color,
+    val textHi: Color, val textMid: Color, val textLow: Color,
+    val accent: Color, val onAccent: Color, val warm: Color, val hot: Color,
+)
+
+data class Look(
+    val palette: Palette,
+    val gradientTo: Color?,   // null = solid background
+    val radius: Int,
+    val font: String,         // "system" (Roboto, Fluent's native choice on Android) or "plex"
+    val monoNumbers: Boolean,
+    val scale: Float,
+)
+
+data class Layout(
+    val hero: String,
+    val heroGraph: Boolean,
+    val readouts: List<String>,
+    val quickActions: List<String>,
+    val pages: List<String>,
+    val railRight: Boolean,
+    val showClock: Boolean,
+    val compact: Boolean,
+)
+
+data class Behavior(
+    val refreshMs: Int,
+    val dimAfterMin: Int,
+    val burnInShift: Boolean,
+    val fahrenheit: Boolean,
+    val warmAt: Int,
+    val hotAt: Int,
+)
+
+data class DockConfig(val look: Look, val layout: Layout, val behavior: Behavior) {
+    companion object {
+        /** Fluent 2 dark neutrals with the Windows default accent; the PC replaces it on connect. */
+        val Default = DockConfig(
+            Look(
+                Palette(
+                    bg = Color(0xFF0A0A0A), surface = Color(0xFF141414), tile = Color(0xFF242424), line = Color(0xFF383838),
+                    textHi = Color(0xFFFFFFFF), textMid = Color(0xFFD6D6D6), textLow = Color(0xFFADADAD),
+                    accent = Color(0xFF4CC2FF), onAccent = Color(0xFF000000), warm = Color(0xFFFCE100), hot = Color(0xFFFF99A4),
+                ),
+                gradientTo = null, radius = 8, font = "system", monoNumbers = false, scale = 1f,
+            ),
+            Layout(
+                hero = "cpu_temp", heroGraph = true,
+                readouts = listOf("gpu", "memory", "disk", "network", "battery"),
+                quickActions = listOf("lock", "toggle_mute", "play_pause", "screen_off"),
+                pages = listOf("controls", "processes", "docker"),
+                railRight = false, showClock = true, compact = false,
+            ),
+            Behavior(refreshMs = 1000, dimAfterMin = 5, burnInShift = true, fahrenheit = false, warmAt = 70, hotAt = 85),
+        )
+    }
+}
+
+object Dock {
+    var config by mutableStateOf(DockConfig.Default)
+}
+
+/** Colour tokens (Fluent alias roles). Read from the live config. */
 object C {
-    val bg = Color(0xFF000000)        // true black: OLED pixels off
-    val surface = Color(0xFF0E0F10)   // rail
-    val surfaceHi = Color(0xFF17191B) // tiles, tracks
-    val line = Color(0xFF24272A)      // hairlines, pressed tiles
-    val textHi = Color(0xFFECEDEE)
-    val textMid = Color(0xFFA3A8AD)
-    val textLow = Color(0xFF767C82)
-    val accent = Color(0xFFC6F36B)    // live, selected, slider fill. Nothing else.
-    val onAccent = Color(0xFF0E0F10)
-    val warm = Color(0xFFF5B942)
-    val hot = Color(0xFFFF6A4D)
+    private val p get() = Dock.config.look.palette
+    val bg get() = p.bg
+    val surface get() = p.surface
+    val tile get() = p.tile
+    val surfaceHi get() = p.tile
+    val line get() = p.line
+    val textHi get() = p.textHi
+    val textMid get() = p.textMid
+    val textLow get() = p.textLow
+    val accent get() = p.accent
+    val onAccent get() = p.onAccent
+    val warm get() = p.warm
+    val hot get() = p.hot
+
+    /** Windows-style interaction: controls get lighter (on dark) as you press them. */
+    val pressed get() = if (p.tile.luminance() < 0.5f) lerp(p.tile, Color.White, 0.08f) else lerp(p.tile, Color.Black, 0.06f)
+    val selected get() = if (p.tile.luminance() < 0.5f) lerp(p.tile, Color.White, 0.05f) else lerp(p.tile, Color.Black, 0.04f)
+    val isDark get() = p.bg.luminance() < 0.4f
 }
 
-val Sans = FontFamily(
-    Font(R.font.plex_sans_regular, FontWeight.Normal),
-    Font(R.font.plex_sans_semibold, FontWeight.SemiBold),
-)
-val Mono = FontFamily(
-    Font(R.font.plex_mono_regular, FontWeight.Normal),
-    Font(R.font.plex_mono_medium, FontWeight.Medium),
+private fun lerp(a: Color, b: Color, t: Float) = Color(
+    red = a.red + (b.red - a.red) * t, green = a.green + (b.green - a.green) * t,
+    blue = a.blue + (b.blue - a.blue) * t, alpha = 1f,
 )
 
-/** Type scale: Sans 12/14/16/20, Mono 20/32/56. */
+/** Shape and spacing tokens. */
+object S {
+    val radius get() = Dock.config.look.radius.dp
+    val compact get() = Dock.config.layout.compact
+    val pad get() = if (compact) 16.dp else 24.dp
+    val gap get() = if (compact) 8.dp else 12.dp
+    val tileHeight get() = if (compact) 56.dp else 64.dp
+}
+
+val Plex = FontFamily(Font(R.font.plex_sans_regular, FontWeight.Normal), Font(R.font.plex_sans_semibold, FontWeight.SemiBold))
+val PlexMono = FontFamily(Font(R.font.plex_mono_regular, FontWeight.Normal), Font(R.font.plex_mono_medium, FontWeight.Medium))
+
+/** Fluent 2 mobile type ramp: Caption 12, Body 14/16, Title 20, Large title 34, Display 60. Scaled by the user's text size. */
 object T {
-    val label = TextStyle(fontFamily = Sans, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp)
-    val text = TextStyle(fontFamily = Sans, fontSize = 14.sp, lineHeight = 20.sp)
-    val section = TextStyle(fontFamily = Sans, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontFamily = Sans, fontSize = 16.sp, lineHeight = 24.sp)
-    val title = TextStyle(fontFamily = Sans, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-    val num = TextStyle(fontFamily = Mono, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-    val numL = TextStyle(fontFamily = Mono, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-    val numXL = TextStyle(fontFamily = Mono, fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Medium,
-        letterSpacing = (-1.5).sp, fontFeatureSettings = "tnum")
+    private val look get() = Dock.config.look
+    private val sans: FontFamily get() = if (look.font == "plex") Plex else FontFamily.Default
+    private val numbers: FontFamily get() = if (look.monoNumbers) PlexMono else sans
+    private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tnum: Boolean = false, track: Float = 0f) =
+        TextStyle(fontFamily = family, fontSize = (size * look.scale).sp, lineHeight = (line * look.scale).sp, fontWeight = weight,
+            letterSpacing = track.sp, fontFeatureSettings = if (tnum) "tnum" else null)
+
+    val label get() = style(sans, 12, 16)
+    val text get() = style(sans, 14, 20)
+    val section get() = style(sans, 14, 20, FontWeight.SemiBold)
+    val body get() = style(sans, 16, 22)
+    val title get() = style(sans, 20, 26, FontWeight.SemiBold)
+    val num get() = style(numbers, 20, 26, FontWeight.SemiBold, tnum = true)
+    val numL get() = style(numbers, 34, 40, FontWeight.SemiBold, tnum = true)
+    val numXL get() = style(numbers, 60, 68, FontWeight.SemiBold, tnum = true, track = -1f)
 }
 
-/** Temperature reading → colour and the word that always goes with it (colour is never the only signal). */
-fun tempState(t: Double?): Pair<Color, String> = when {
-    t == null -> C.textLow to ""
-    t >= 85 -> C.hot to "Hot"
-    t >= 70 -> C.warm to "Warm"
-    else -> C.textHi to "Normal"
+/** Temperature → colour and the word that always goes with it (colour is never the only signal). */
+fun tempState(t: Double?): Pair<Color, String> {
+    val b = Dock.config.behavior
+    return when {
+        t == null -> C.textLow to ""
+        t >= b.hotAt -> C.hot to "Hot"
+        t >= b.warmAt -> C.warm to "Warm"
+        else -> C.textHi to "Normal"
+    }
 }
+
+/** "62", "°C" (or °F) */
+fun temp(c: Double): Pair<String, String> =
+    if (Dock.config.behavior.fahrenheit) String.format(Locale.US, "%.0f", c * 9 / 5 + 32) to "°F"
+    else String.format(Locale.US, "%.0f", c) to "°C"
 
 @Composable
 fun PcDockTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = C.accent, onPrimary = C.onAccent,
-            background = C.bg, onBackground = C.textHi,
-            surface = C.surface, onSurface = C.textHi,
-            surfaceVariant = C.surfaceHi, onSurfaceVariant = C.textMid,
-            outline = C.line, error = C.hot,
-        ),
-        content = content,
+    val p = Dock.config.look.palette
+    val scheme = if (C.isDark) darkColorScheme(
+        primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.textHi,
+        surface = p.surface, onSurface = p.textHi, surfaceVariant = p.tile, onSurfaceVariant = p.textMid,
+        outline = p.line, error = p.hot,
+    ) else lightColorScheme(
+        primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.textHi,
+        surface = p.surface, onSurface = p.textHi, surfaceVariant = p.tile, onSurfaceVariant = p.textMid,
+        outline = p.line, error = p.hot,
     )
+    MaterialTheme(colorScheme = scheme, content = content)
 }

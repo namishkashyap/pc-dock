@@ -1,6 +1,9 @@
 package dev.pcdock
 
 import android.app.Activity
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -29,6 +32,25 @@ class MainActivity : ComponentActivity() {
         setContent { PcDockTheme { PcDockApp(vm, dimmer) } }
     }
 
+    // Keep Wi-Fi out of power-save while the dock is on screen: stats and taps arrive without the
+    // 100-300 ms wake-up delays a sleeping radio adds.
+    private val wifiLock by lazy {
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wm.createWifiLock(mode, "pcdock:dock").apply { setReferenceCounted(false) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        runCatching { wifiLock.acquire() }
+    }
+
+    override fun onPause() {
+        runCatching { wifiLock.release() }
+        super.onPause()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
@@ -43,9 +65,11 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Dims the phone's backlight after a while without a touch; the next touch brings it back. */
-class Dimmer(private val activity: Activity, private val idleMs: Long = 5 * 60_000L) {
+class Dimmer(private val activity: Activity) {
     var dimmed by mutableStateOf(false)
         private set
+    /** Set from the PC's dock settings. 0 = never dim. */
+    var idleMinutes: Int = 5
     private var lastTouch = SystemClock.elapsedRealtime()
 
     /** Returns true if this touch woke the screen (so it should not also press a button). */
@@ -58,7 +82,7 @@ class Dimmer(private val activity: Activity, private val idleMs: Long = 5 * 60_0
     }
 
     fun check() {
-        if (!dimmed && SystemClock.elapsedRealtime() - lastTouch > idleMs) {
+        if (!dimmed && idleMinutes > 0 && SystemClock.elapsedRealtime() - lastTouch > idleMinutes * 60_000L) {
             dimmed = true
             apply()
         }
