@@ -31,6 +31,13 @@
                         <ComboBoxItem Content="Clock" Tag="clock" />
                     </ComboBox>
                 </tk:SettingsCard>
+                <tk:SettingsCard Header="Big reading style" Description="A large number, or a dial that fills as the reading rises.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEC4A;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="HeroStyleBox" SelectionChanged="OnHeroStyle" MinWidth="200">
+                        <ComboBoxItem Content="Number" Tag="number" />
+                        <ComboBoxItem Content="Dial" Tag="gauge" />
+                    </ComboBox>
+                </tk:SettingsCard>
                 <tk:SettingsCard Header="History graph" Description="The last 90 seconds under the big reading.">
                     <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D2;" /></tk:SettingsCard.HeaderIcon>
                     <ToggleSwitch x:Name="GraphToggle" Toggled="OnGraph" />
@@ -38,16 +45,49 @@
                 <tk:SettingsExpander x:Name="ReadoutsExpander" Header="Small readings" Description="Pick up to 6 and put them in order." IsExpanded="True">
                     <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xF0E2;" /></tk:SettingsExpander.HeaderIcon>
                 </tk:SettingsExpander>
-                <tk:SettingsExpander x:Name="QuickExpander" Header="Buttons along the bottom" Description="Pick up to 6. With more than 4 they show icon above label.">
+                <tk:SettingsCard Header="Along the bottom" Description="Your first apps, or the buttons you pick below.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8FC;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="HomeRowBox" SelectionChanged="OnHomeRow" MinWidth="200">
+                        <ComboBoxItem Content="Apps" Tag="apps" />
+                        <ComboBoxItem Content="Buttons" Tag="actions" />
+                    </ComboBox>
+                </tk:SettingsCard>
+                <tk:SettingsExpander x:Name="QuickExpander" Header="Buttons along the bottom" Description="Used when the bottom row shows buttons. Pick up to 6.">
                     <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8B3;" /></tk:SettingsExpander.HeaderIcon>
                 </tk:SettingsExpander>
 
+                <TextBlock Text="Apps page" Style="{StaticResource GroupHeaderStyle}" />
+                <tk:SettingsCard Header="Keys in a row" Description="Fewer keys are bigger. Above 6 the clipboard panel moves to its own page.">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xF0E2;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="ColumnsBox" SelectionChanged="OnColumns" MinWidth="120">
+                        <ComboBoxItem Content="3" Tag="3" />
+                        <ComboBoxItem Content="4" Tag="4" />
+                        <ComboBoxItem Content="5" Tag="5" />
+                        <ComboBoxItem Content="6" Tag="6" />
+                        <ComboBoxItem Content="7" Tag="7" />
+                        <ComboBoxItem Content="8" Tag="8" />
+                    </ComboBox>
+                </tk:SettingsCard>
+                <tk:SettingsCard Header="Key look">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7F4;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="KeyStyleBox" SelectionChanged="OnKeyStyle" MinWidth="200">
+                        <ComboBoxItem Content="Tiles" Tag="tiles" />
+                        <ComboBoxItem Content="Icons only on black" Tag="plain" />
+                    </ComboBox>
+                </tk:SettingsCard>
+
                 <TextBlock Text="Navigation" Style="{StaticResource GroupHeaderStyle}" />
-                <tk:SettingsExpander Header="Pages" Description="Turn off pages you don't use. Home and PC always stay.">
+                <tk:SettingsExpander Header="Pages" Description="Turn off pages you don't use. Home and PCs always stay.">
                     <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8A9;" /></tk:SettingsExpander.HeaderIcon>
                     <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Apps" Description="Your apps and shortcut keys">
+                            <ToggleSwitch x:Name="PageApps" Toggled="OnPages" />
+                        </tk:SettingsCard>
                         <tk:SettingsCard Header="Controls" Description="Volume, media, display and power">
                             <ToggleSwitch x:Name="PageControls" Toggled="OnPages" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Clipboard" Description="Copy between phone and PC, send files">
+                            <ToggleSwitch x:Name="PageClipboard" Toggled="OnPages" />
                         </tk:SettingsCard>
                         <tk:SettingsCard Header="Processes" Description="Busiest apps, with End task">
                             <ToggleSwitch x:Name="PageProcesses" Toggled="OnPages" />
@@ -57,7 +97,16 @@
                         </tk:SettingsCard>
                     </tk:SettingsExpander.Items>
                 </tk:SettingsExpander>
-                <tk:SettingsCard Header="Menu position" Description="Put the menu on the side your hand reaches.">
+                <tk:SettingsCard Header="Menu style">
+                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8A0;" /></tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="NavBox" SelectionChanged="OnNav" MinWidth="220">
+                        <ComboBoxItem Content="Side bar with labels" Tag="rail" />
+                        <ComboBoxItem Content="Slim side bar" Tag="icons" />
+                        <ComboBoxItem Content="Floating pill" Tag="floating" />
+                        <ComboBoxItem Content="Tabs along the top" Tag="tabs" />
+                    </ComboBox>
+                </tk:SettingsCard>
+                <tk:SettingsCard x:Name="RailCard" Header="Menu position" Description="Put the menu on the side your hand reaches.">
                     <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE700;" /></tk:SettingsCard.HeaderIcon>
                     <ComboBox x:Name="RailBox" SelectionChanged="OnRail" MinWidth="160">
                         <ComboBoxItem Content="Left" Tag="left" />

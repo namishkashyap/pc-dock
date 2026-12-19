@@ -41,12 +41,17 @@ data class Look(
 data class Layout(
     val hero: String,
     val heroGraph: Boolean,
+    val heroStyle: String,      // number | gauge
     val readouts: List<String>,
     val quickActions: List<String>,
     val pages: List<String>,
     val railRight: Boolean,
     val showClock: Boolean,
     val compact: Boolean,
+    val navStyle: String,       // rail | icons | floating | tabs
+    val homeRow: String,        // apps | actions
+    val appColumns: Int,
+    val keyStyle: String,       // tiles | plain
 )
 
 data class Behavior(
@@ -56,6 +61,8 @@ data class Behavior(
     val fahrenheit: Boolean,
     val warmAt: Int,
     val hotAt: Int,
+    val clipToPhone: Boolean,
+    val clipAutoCopy: Boolean,
 )
 
 data class DockConfig(val look: Look, val layout: Layout, val behavior: Behavior) {
@@ -71,13 +78,15 @@ data class DockConfig(val look: Look, val layout: Layout, val behavior: Behavior
                 gradientTo = null, radius = 8, font = "system", monoNumbers = false, scale = 1f,
             ),
             Layout(
-                hero = "cpu_temp", heroGraph = true,
+                hero = "cpu_temp", heroGraph = true, heroStyle = "number",
                 readouts = listOf("gpu", "memory", "disk", "network", "battery"),
                 quickActions = listOf("lock", "toggle_mute", "play_pause", "screen_off"),
-                pages = listOf("controls", "processes", "docker"),
+                pages = listOf("apps", "controls", "clipboard", "processes", "docker"),
                 railRight = false, showClock = true, compact = false,
+                navStyle = "rail", homeRow = "apps", appColumns = 6, keyStyle = "tiles",
             ),
-            Behavior(refreshMs = 1000, dimAfterMin = 5, burnInShift = true, fahrenheit = false, warmAt = 70, hotAt = 85),
+            Behavior(refreshMs = 1000, dimAfterMin = 5, burnInShift = true, fahrenheit = false, warmAt = 70, hotAt = 85,
+                clipToPhone = true, clipAutoCopy = false),
         )
     }
 }

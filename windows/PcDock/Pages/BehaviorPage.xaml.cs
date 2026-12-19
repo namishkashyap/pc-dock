@@ -38,6 +38,9 @@ public sealed partial class BehaviorPage : Page
             HotBox.Value = _link.Num("behavior", "hotAt", 85);
             Select(DimBox, ((int)_link.Num("behavior", "dimAfterMin", 5)).ToString());
             BurnInToggle.IsOn = _link.Bool("behavior", "burnInShift", true);
+            ClipToggle.IsOn = _link.Bool("behavior", "clipToPhone", true);
+            AutoCopyToggle.IsOn = _link.Bool("behavior", "clipAutoCopy", false);
+            AutoCopyCard.IsEnabled = ClipToggle.IsOn;
         }
         AutostartCard.IsEnabled = _link.CanStartWithWindows;
         AutostartCard.Description = _link.CanStartWithWindows
@@ -54,6 +57,17 @@ public sealed partial class BehaviorPage : Page
         var tag = (string)item.Tag;
         if (number) _link.Set("behavior", key, int.Parse(tag));
         else _link.Set("behavior", key, tag);
+    }
+
+    void OnClip(object sender, RoutedEventArgs e)
+    {
+        AutoCopyCard.IsEnabled = ClipToggle.IsOn;
+        if (!_loading) _link.Set("behavior", "clipToPhone", ClipToggle.IsOn);
+    }
+
+    void OnAutoCopy(object sender, RoutedEventArgs e)
+    {
+        if (!_loading) _link.Set("behavior", "clipAutoCopy", AutoCopyToggle.IsOn);
     }
 
     void OnRefresh(object sender, SelectionChangedEventArgs e) => Pick(RefreshBox, "refreshMs", true);

@@ -9,6 +9,17 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        // Keep a note of what went wrong, so a crash can be fixed: %LOCALAPPDATA%\PCDock\crash.log
+        UnhandledException += (_, e) =>
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCDock");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "crash.log"), $"{DateTime.Now:u} {e.Exception}\n\n");
+            }
+            catch { }
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

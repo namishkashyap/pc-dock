@@ -1,7 +1,14 @@
 package dev.pcdock.ui
 
 import android.text.format.DateFormat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,11 +37,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.pcdock.data.LauncherItem
 import dev.pcdock.data.Stats
 import dev.pcdock.data.Welcome
 import dev.pcdock.data.gb
@@ -62,6 +75,8 @@ fun HomeScreen(
     history: Map<String, List<Float>>,
     send: Send,
     open: (String) -> Unit,
+    apps: List<LauncherItem> = emptyList(),
+    icons: Map<String, ImageBitmap> = emptyMap(),
 ) {
     val layout = Dock.config.layout
     Column(Modifier.fillMaxSize().padding(S.pad)) {
@@ -69,9 +84,34 @@ fun HomeScreen(
             Hero(pc, s, stale, history, Modifier.weight(0.46f).fillMaxHeight(), open)
             ReadoutGrid(s, stale, layout.readouts, Modifier.weight(0.54f).fillMaxHeight(), send, open)
         }
-        if (layout.quickActions.isNotEmpty()) {
+        if (layout.homeRow == "apps" && apps.isNotEmpty()) {
+            Spacer(Modifier.height(S.gap))
+            AppRow(apps, icons, send, open)
+        } else if (layout.quickActions.isNotEmpty()) {
             Spacer(Modifier.height(S.gap))
             QuickActions(layout.quickActions, s, send)
+        }
+    }
+}
+
+/** The first launcher keys along the bottom, then "All apps" (concept 3's shelf, in key form). */
+@Composable
+private fun AppRow(apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, send: Send, open: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val keyW = 88.dp
+        val fit = ((maxWidth + S.gap) / (keyW + S.gap)).toInt().coerceAtLeast(2)
+        val showAll = apps.size > fit - 1 || "apps" in Dock.config.layout.pages
+        val n = if (showAll) fit - 1 else fit
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
+            apps.take(n).forEachIndexed { i, item ->
+                AppKey(item, item.icon?.let { icons[it] }, { send("launch", mapOf("index" to i)) },
+                    Modifier.weight(1f).height(S.tileHeight + 20.dp), iconSize = 30.dp)
+            }
+            repeat((n - apps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+            if (showAll && "apps" in Dock.config.layout.pages) {
+                AppKey(LauncherItem("All apps", "key", null, null), null, { open("apps") },
+                    Modifier.weight(1f).height(S.tileHeight + 20.dp), iconSize = 30.dp)
+            }
         }
     }
 }
@@ -91,6 +131,24 @@ private fun Hero(pc: Welcome, s: Stats?, stale: Boolean, history: Map<String, Li
                 Text(h.title, style = T.section, color = C.textHi)
                 Text(h.subtitle, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
+                if (layout.heroStyle == "gauge") {
+                    Row(Modifier.fillMaxWidth().weight(if (layout.heroGraph) 2.2f else 1f), verticalAlignment = Alignment.CenterVertically) {
+                        Gauge((history[h.historyKey]?.lastOrNull() ?: 0f) / 100f, if (stale) C.textLow else h.graphColor,
+                            Modifier.fillMaxHeight().aspectRatio(1f)) { big ->
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(h.value, style = if (big) T.numL else T.num, color = if (stale) C.textLow else h.color)
+                                Text(h.unit.trim(), style = T.label, color = C.textMid, modifier = Modifier.padding(bottom = if (big) 6.dp else 3.dp, start = 2.dp))
+                            }
+                            if (h.word.isNotEmpty() && big) Text(h.word, style = T.label, color = if (stale) C.textLow else h.wordColor)
+                        }
+                        Spacer(Modifier.width(20.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { h.metrics.forEach { (label, value) -> Metric(label, value, stale) } }
+                    }
+                    if (layout.heroGraph) Sparkline(history[h.historyKey] ?: emptyList(), Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp),
+                        color = h.graphColor, fixedRange = h.range)
+                    if (h.hint != null) Text(h.hint, style = T.label, color = C.textMid, modifier = Modifier.padding(top = 8.dp))
+                    return@Card
+                }
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(h.value, style = T.numXL, color = if (stale) C.textLow else h.color)
                     Text(h.unit, style = T.num, color = C.textMid, modifier = Modifier.padding(bottom = 10.dp, start = 4.dp))
@@ -111,6 +169,25 @@ private fun Hero(pc: Welcome, s: Stats?, stale: Boolean, history: Map<String, Li
                 if (h.hint != null) Text(h.hint, style = T.label, color = C.textMid, modifier = Modifier.padding(top = 8.dp))
             }
         }
+    }
+}
+
+/** A 240° dial (concept 4, "Instrument cluster"), with the value in the middle. */
+@Composable
+private fun Gauge(fraction: Float, color: Color, modifier: Modifier, center: @Composable ColumnScope.(big: Boolean) -> Unit) {
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(400), label = "gauge")
+    val track = C.line
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val big = maxWidth >= 150.dp
+        Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+            val w = 10.dp.toPx()
+            val inset = w / 2
+            val arc = Size(size.minDimension - w, size.minDimension - w)
+            val tl = Offset(inset, inset)
+            drawArc(track, 150f, 240f, false, tl, arc, style = Stroke(w, cap = StrokeCap.Round))
+            if (f > 0.005f) drawArc(color, 150f, 240f * f, false, tl, arc, style = Stroke(w, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) { center(big) }
     }
 }
 

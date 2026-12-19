@@ -55,6 +55,16 @@
                 <ToggleSwitch x:Name="BurnInToggle" Toggled="OnBurnIn" />
             </tk:SettingsCard>
 
+            <TextBlock Text="Clipboard" Style="{StaticResource GroupHeaderStyle}" />
+            <tk:SettingsCard Header="Show what I copy on the PC" Description="Text you copy here appears on the phone's Clipboard page. Password managers that mark their copies private are always skipped.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8C8;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="ClipToggle" Toggled="OnClip" />
+            </tk:SettingsCard>
+            <tk:SettingsCard x:Name="AutoCopyCard" Header="Copy it to the phone straight away" Description="Off: tap Copy here on the phone when you want it.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8B5;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="AutoCopyToggle" Toggled="OnAutoCopy" />
+            </tk:SettingsCard>
+
             <TextBlock Text="Agent on this PC" Style="{StaticResource GroupHeaderStyle}" />
             <tk:SettingsCard x:Name="AutostartCard" Header="Start the agent when I sign in" Description="Your phone can connect without you opening this app first.">
                 <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7E8;" /></tk:SettingsCard.HeaderIcon>

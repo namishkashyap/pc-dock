@@ -104,7 +104,7 @@ fun ConnectScreen(
         // ---- right: the form ----
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Field("PC address", host, { host = it }, Modifier.weight(1f), KeyboardType.Uri, placeholder = "192.168.1.29")
+                Field("PC address", host, { host = it }, Modifier.weight(1f), KeyboardType.Uri, placeholder = "192.168.1.20")
                 Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.width(96.dp), KeyboardType.Number)
             }
             Spacer(Modifier.height(16.dp))
@@ -172,38 +172,5 @@ private fun Field(
             ),
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-/** "Settings" destination while connected: what you're connected to, and how to leave. */
-@Composable
-fun PcScreen(pc: Welcome, host: String, live: Boolean, onDisconnect: () -> Unit, onForget: () -> Unit) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(pc.name, style = T.title, color = C.textHi)
-            Text(if (live) "Connected at $host" else "Reconnecting to $host…", style = T.text, color = if (live) C.textMid else C.warm)
-            Spacer(Modifier.height(24.dp))
-            Info("System", pc.os)
-            Info("Processor", pc.cpu.replace("(R)", "").replace("(TM)", "") + "  ·  ${pc.cores} threads")
-            pc.gpu?.let { Info("Graphics", it) }
-            Info("Agent", "Version ${pc.version}")
-        }
-        Column(Modifier.width(280.dp)) {
-            SectionTitle("Connection")
-            ActionTile(Icons.Outlined.Computer, "Switch to another PC", onDisconnect, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            HoldButton(Icons.Outlined.Refresh, "Forget pairing", onForget, Modifier.fillMaxWidth(), color = C.textMid)
-            Spacer(Modifier.height(16.dp))
-            Text("The screen dims after 5 minutes without a touch. Content shifts slightly every 2 minutes to protect the OLED screen.",
-                style = T.label, color = C.textLow)
-        }
-    }
-}
-
-@Composable
-private fun Info(label: String, value: String) {
-    Row(Modifier.padding(bottom = 12.dp)) {
-        Text(label, style = T.text, color = C.textLow, modifier = Modifier.width(96.dp))
-        Text(value, style = T.text, color = C.textHi)
     }
 }

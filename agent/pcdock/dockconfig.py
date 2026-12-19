@@ -33,11 +33,12 @@ PRESETS = {
 HEROES = ("cpu_temp", "cpu_load", "gpu_temp", "gpu_load", "memory", "clock")
 READOUTS = ("cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime")
 QUICK_ACTIONS = ("lock", "toggle_mute", "play_pause", "prev", "next", "vol_down", "vol_up", "screen_off", "sleep")
-PAGES = ("controls", "processes", "docker")
+PAGES = ("apps", "controls", "clipboard", "processes", "docker")
+NAV_STYLES = ("rail", "icons", "floating", "tabs")   # labelled rail | slim icon rail | floating pill | tabs on top
 FONTS = ("system", "plex")
 
 DEFAULT = {
-    "version": 1,
+    "version": 2,
     "theme": {
         "preset": "Fluent",
         "colors": dict(PRESETS["Fluent"]),
@@ -52,10 +53,15 @@ DEFAULT = {
     "layout": {
         "hero": "cpu_temp",
         "heroGraph": True,
+        "heroStyle": "number",        # number | gauge (a dial around the big reading)
         "readouts": ["gpu", "memory", "disk", "network", "battery"],
         "quickActions": ["lock", "toggle_mute", "play_pause", "screen_off"],
-        "pages": ["controls", "processes", "docker"],
+        "pages": ["apps", "controls", "clipboard", "processes", "docker"],
         "railSide": "left",
+        "navStyle": "rail",
+        "homeRow": "apps",            # apps | actions: what runs along the bottom of the home screen
+        "appColumns": 6,              # keys per row on the Apps page
+        "keyStyle": "tiles",          # tiles (Stream Deck-like keys) | plain (icons on the background)
         "showClock": True,
         "density": "comfortable",     # comfortable | compact
     },
@@ -66,6 +72,8 @@ DEFAULT = {
         "tempUnit": "C",
         "warmAt": 70,
         "hotAt": 85,
+        "clipToPhone": True,          # send text copied on the PC to the phone
+        "clipAutoCopy": False,        # and put it on the phone's clipboard straight away
     },
 }
 
@@ -117,10 +125,19 @@ def validate(cfg) -> dict:
         dl = d["layout"]
         dl["hero"] = _pick(l.get("hero"), HEROES, dl["hero"])
         dl["heroGraph"] = bool(l.get("heroGraph", dl["heroGraph"]))
+        dl["heroStyle"] = _pick(l.get("heroStyle"), ("number", "gauge"), dl["heroStyle"])
         dl["readouts"] = _ids(l.get("readouts"), READOUTS, dl["readouts"], 6)
         dl["quickActions"] = _ids(l.get("quickActions"), QUICK_ACTIONS, dl["quickActions"], 6)
         dl["pages"] = _ids(l.get("pages"), PAGES, dl["pages"])
+        if cfg.get("version", 1) < 2:  # configs from 0.2 predate the Apps and Clipboard pages: switch them on
+            dl["pages"] = ["apps"] + [p for p in dl["pages"] if p != "apps"]
+            if "clipboard" not in dl["pages"]:
+                dl["pages"].insert(min(2, len(dl["pages"])), "clipboard")
         dl["railSide"] = _pick(l.get("railSide"), ("left", "right"), dl["railSide"])
+        dl["navStyle"] = _pick(l.get("navStyle"), NAV_STYLES, dl["navStyle"])
+        dl["homeRow"] = _pick(l.get("homeRow"), ("apps", "actions"), dl["homeRow"])
+        dl["appColumns"] = _clamp(l.get("appColumns", 6), 3, 8, 6)
+        dl["keyStyle"] = _pick(l.get("keyStyle"), ("tiles", "plain"), dl["keyStyle"])
         dl["showClock"] = bool(l.get("showClock", dl["showClock"]))
         dl["density"] = _pick(l.get("density"), ("comfortable", "compact"), dl["density"])
     if isinstance(b, dict):
@@ -131,6 +148,8 @@ def validate(cfg) -> dict:
         db["tempUnit"] = _pick(b.get("tempUnit"), ("C", "F"), "C")
         db["warmAt"] = _clamp(b.get("warmAt", 70), 30, 105, 70)
         db["hotAt"] = _clamp(b.get("hotAt", 85), db["warmAt"] + 1, 110, 85)
+        db["clipToPhone"] = bool(b.get("clipToPhone", True))
+        db["clipAutoCopy"] = bool(b.get("clipAutoCopy", False))
     return d
 
 

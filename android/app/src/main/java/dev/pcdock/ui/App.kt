@@ -8,8 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,10 +34,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
@@ -73,10 +77,12 @@ import java.time.format.DateTimeFormatter
 
 enum class Dest(val id: String, val label: String, val icon: ImageVector) {
     Home("home", "Home", Icons.Outlined.SpaceDashboard),
+    Apps("apps", "Apps", Icons.Outlined.Apps),
     Controls("controls", "Controls", Icons.Outlined.Tune),
+    Clipboard("clipboard", "Clipboard", Icons.Outlined.ContentPaste),
     Processes("processes", "Processes", Icons.AutoMirrored.Outlined.ListAlt),
     Docker("docker", "Docker", Icons.Outlined.Inventory2),
-    Settings("settings", "PC", Icons.Outlined.Settings),
+    Settings("settings", "PCs", Icons.Outlined.Computer),
 }
 
 @Composable
@@ -90,6 +96,13 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
     val notice by vm.notice.collectAsStateWithLifecycle()
     val found by vm.found.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
+    val launcher by vm.launcher.collectAsStateWithLifecycle()
+    val icons by vm.icons.collectAsStateWithLifecycle()
+    val installed by vm.installed.collectAsStateWithLifecycle()
+    val clips by vm.clips.collectAsStateWithLifecycle()
+    val transfer by vm.transfer.collectAsStateWithLifecycle()
+    val latency by vm.latency.collectAsStateWithLifecycle()
+    val savedPcs by vm.savedPcs.collectAsStateWithLifecycle()
     var destId by rememberSaveable { mutableStateOf("home") }
     val send: Send = { a, args -> vm.send(a, args) }
     val cfg = Dock.config
@@ -137,22 +150,41 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
         } else {
             val live = conn is Conn.Live
             val railRight = cfg.layout.railRight
-            Row(Modifier.fillMaxSize()) {
-                if (!railRight) Rail(dests, dest, { destId = it.id }, live, pc.name, railRight)
-                Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(
-                    WindowInsets.displayCutout.only(if (railRight) WindowInsetsSides.Start else WindowInsetsSides.End))) {
+            val select: (Dest) -> Unit = { destId = it.id }
+            val content: @Composable (Modifier) -> Unit = { m ->
+                Box(m) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
-                            Dest.Home -> HomeScreen(pc, stats, !live, history, send) { destId = it }
+                            Dest.Home -> HomeScreen(pc, stats, !live, history, send, { destId = it }, launcher, icons)
+                            Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
+                                vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
                             Dest.Controls -> ControlsScreen(pc, stats, send)
+                            Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Processes -> ProcessesScreen(procs, send)
                             Dest.Docker -> DockerScreen(docker, busy, send)
-                            Dest.Settings -> PcScreen(pc, vm.savedHost, live, { vm.disconnect(false) }, { vm.disconnect(true) })
+                            Dest.Settings -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
+                                vm::discover, vm::ping, vm::switchTo, vm::wake, { vm.disconnect(false) }, vm::forgetPc)
                         }
                     }
                     notice?.let { NoticeBar(it, vm::dismissNotice, send) }
                 }
-                if (railRight) Rail(dests, dest, { destId = it.id }, live, pc.name, railRight)
+            }
+            when (cfg.layout.navStyle) {
+                "tabs" -> Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
+                    TopTabs(dests, dest, select, live, pc.name)
+                    content(Modifier.weight(1f).fillMaxWidth())
+                }
+                "floating" -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
+                    content(Modifier.fillMaxSize().padding(start = if (railRight) 0.dp else 76.dp, end = if (railRight) 76.dp else 0.dp))
+                    FloatingNav(dests, dest, select, live, Modifier.align(if (railRight) Alignment.CenterEnd else Alignment.CenterStart))
+                }
+                else -> Row(Modifier.fillMaxSize()) {
+                    val slim = cfg.layout.navStyle == "icons"
+                    if (!railRight) Rail(dests, dest, select, live, pc.name, railRight, slim)
+                    content(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(
+                        WindowInsets.displayCutout.only(if (railRight) WindowInsetsSides.Start else WindowInsetsSides.End)))
+                    if (railRight) Rail(dests, dest, select, live, pc.name, railRight, slim)
+                }
             }
         }
         if (dimmer.dimmed) Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.6f)))
@@ -161,37 +193,110 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
 
 /** Fluent NavigationView, compact: icon + label, selected item gets a subtle fill and an accent pill. */
 @Composable
-private fun Rail(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String, right: Boolean) {
-    val context = LocalContext.current
-    var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(1000) } }
-    Column(
+private fun Rail(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String, right: Boolean, slim: Boolean) {
+    val now = rememberNow()
+    BoxWithConstraints(
         Modifier.fillMaxHeight().background(C.surface)
             .windowInsetsPadding(WindowInsets.displayCutout.only(if (right) WindowInsetsSides.End else WindowInsetsSides.Start))
-            .width(92.dp).padding(horizontal = 6.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .width(if (slim) 68.dp else 92.dp).padding(horizontal = 6.dp, vertical = 12.dp),
     ) {
-        if (Dock.config.layout.showClock) {
-            val time = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm").format(now)
-            Text(time, style = T.num, color = C.textHi)
-            Text(DateTimeFormatter.ofPattern("EEE d").format(now), style = T.label, color = C.textMid)
-            Spacer(Modifier.height(12.dp))
+        // Fit every page: items shrink (and the date goes) before anything is cut off.
+        val n = dests.size
+        val withDate = Dock.config.layout.showClock && !slim && maxHeight >= 60.dp + 56.dp * n
+        val clockH = if (!Dock.config.layout.showClock) 0.dp else if (withDate) 56.dp else 32.dp
+        val itemH = ((maxHeight - clockH) / n).coerceIn(44.dp, if (slim) 52.dp else 60.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (Dock.config.layout.showClock) {
+                Text(clockText(now), style = if (slim) T.section else T.num, color = C.textHi)
+                if (withDate) Text(DateTimeFormatter.ofPattern("EEE d").format(now), style = T.label, color = C.textMid)
+                Spacer(Modifier.height(if (withDate) 12.dp else 6.dp))
+            }
+            dests.filter { it != Dest.Settings }.forEach { RailItem(it, it == dest, onSelect, itemH, slim) }
+            Spacer(Modifier.weight(1f))
+            // The PCs item carries the connection state: a dot on its icon, and its label says "Offline" when not live.
+            RailItem(Dest.Settings, dest == Dest.Settings, onSelect, itemH, slim, badge = if (live) C.accent else C.warm,
+                labelOverride = if (live) null else "Offline")
         }
-        dests.filter { it != Dest.Settings }.forEach { RailItem(it, it == dest, onSelect) }
-        Spacer(Modifier.weight(1f))
-        // The PC item carries the connection state: a dot on its icon, and its label says "Offline" when not live.
-        RailItem(Dest.Settings, dest == Dest.Settings, onSelect, badge = if (live) C.accent else C.warm,
-            labelOverride = if (live) null else "Offline")
     }
 }
 
 @Composable
-private fun RailItem(d: Dest, selected: Boolean, onSelect: (Dest) -> Unit, badge: androidx.compose.ui.graphics.Color? = null,
-                     labelOverride: String? = null) {
+private fun rememberNow(): LocalDateTime {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(1000) } }
+    return now
+}
+
+@Composable
+private fun clockText(now: LocalDateTime): String =
+    DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm").format(now)
+
+/** Floating pill bar (concept 2, "Fluent bento"): icons only, over the content edge. */
+@Composable
+private fun FloatingNav(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, modifier: Modifier) {
+    val pill = RoundedCornerShape(32.dp)
+    Column(
+        modifier.padding(horizontal = 10.dp).clip(pill).background(C.surface).border(1.dp, C.line, pill).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        dests.forEach { d ->
+            val selected = d == dest
+            val fill by animateColorAsState(if (selected) C.accent else C.surface, tween(150), label = "pill")
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(fill)
+                    .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(d) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(d.icon, contentDescription = d.label, tint = if (selected) C.onAccent else C.textMid, modifier = Modifier.size(22.dp))
+                if (d == Dest.Settings) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(8.dp).clip(CircleShape)
+                    .background(if (live) C.accent else C.warm))
+            }
+        }
+    }
+}
+
+/** Text tabs along the top (concept 3, "Big picture shelf"), with the clock and the PC on the right. */
+@Composable
+private fun TopTabs(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String) {
+    val now = rememberNow()
+    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        dests.filter { it != Dest.Settings }.forEach { d ->
+            val selected = d == dest
+            Column(
+                Modifier.fillMaxHeight().clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(d) }
+                    .padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(d.label, style = if (selected) T.section else T.text, color = if (selected) C.textHi else C.textMid)
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.width(20.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) C.accent else C.bg.copy(alpha = 0f)))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp))
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(Dest.Settings) }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (live) C.accent else C.warm))
+            Spacer(Modifier.width(8.dp))
+            Text(if (live) pcName else "Offline", style = T.text, color = if (dest == Dest.Settings) C.textHi else C.textMid, maxLines = 1)
+        }
+        if (Dock.config.layout.showClock) {
+            Spacer(Modifier.width(12.dp))
+            Text(clockText(now), style = T.num, color = C.textHi)
+        }
+    }
+}
+
+@Composable
+private fun RailItem(d: Dest, selected: Boolean, onSelect: (Dest) -> Unit, height: androidx.compose.ui.unit.Dp, slim: Boolean,
+                     badge: androidx.compose.ui.graphics.Color? = null, labelOverride: String? = null) {
     val fill by animateColorAsState(if (selected) C.selected else C.surface, tween(150), label = "rail")
     val shape = RoundedCornerShape(minOf(Dock.config.look.radius, 8).dp)
     Box(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 56.dp).clip(shape).background(fill)
+        Modifier.fillMaxWidth().padding(vertical = 2.dp).height(height - 4.dp).clip(shape).background(fill)
             .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(d) },
         contentAlignment = Alignment.Center,
     ) {
@@ -202,8 +307,8 @@ private fun RailItem(d: Dest, selected: Boolean, onSelect: (Dest) -> Unit, badge
                 if (badge != null) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-2).dp).size(9.dp).clip(CircleShape)
                     .background(C.surface).padding(1.5.dp).clip(CircleShape).background(badge))
             }
-            Spacer(Modifier.height(4.dp))
-            Text(labelOverride ?: d.label, style = T.label, color = if (labelOverride != null) C.warm else if (selected) C.textHi else C.textMid,
+            if (!slim) Spacer(Modifier.height(4.dp))
+            if (!slim) Text(labelOverride ?: d.label, style = T.label, color = if (labelOverride != null) C.warm else if (selected) C.textHi else C.textMid,
                 textAlign = TextAlign.Center, maxLines = 1)
         }
     }

@@ -42,17 +42,23 @@ internal fun parseDock(j: JSONObject): DockConfig {
         Layout(
             hero = l.optString("hero", d.layout.hero),
             heroGraph = l.optBoolean("heroGraph", d.layout.heroGraph),
+            heroStyle = l.optString("heroStyle", d.layout.heroStyle),
             readouts = l.optJSONArray("readouts").strings(d.layout.readouts),
             quickActions = l.optJSONArray("quickActions").strings(d.layout.quickActions),
             pages = l.optJSONArray("pages").strings(d.layout.pages),
             railRight = l.optString("railSide") == "right",
             showClock = l.optBoolean("showClock", true),
             compact = l.optString("density") == "compact",
+            navStyle = l.optString("navStyle", d.layout.navStyle),
+            homeRow = l.optString("homeRow", d.layout.homeRow),
+            appColumns = l.optInt("appColumns", d.layout.appColumns).coerceIn(3, 8),
+            keyStyle = l.optString("keyStyle", d.layout.keyStyle),
         ),
         Behavior(
             refreshMs = b.optInt("refreshMs", 1000), dimAfterMin = b.optInt("dimAfterMin", 5),
             burnInShift = b.optBoolean("burnInShift", true), fahrenheit = b.optString("tempUnit") == "F",
             warmAt = b.optInt("warmAt", 70), hotAt = b.optInt("hotAt", 85),
+            clipToPhone = b.optBoolean("clipToPhone", true), clipAutoCopy = b.optBoolean("clipAutoCopy", false),
         ),
     )
 }
@@ -60,6 +66,24 @@ internal fun parseDock(j: JSONObject): DockConfig {
 data class Welcome(
     val name: String, val os: String, val cpu: String, val cores: Int,
     val gpu: String?, val apps: List<String>, val version: String,
+    val model: String? = null, val ram: Double? = null, val ip: String? = null, val mac: String? = null,
+)
+
+/** One key on the Apps page. kind: app | run | link | key. icon: what to ask the PC for, or null. */
+data class LauncherItem(val name: String, val kind: String, val icon: String?, val action: String?)
+
+data class InstalledApp(val name: String, val id: String)
+
+data class Clip(val text: String, val at: Long, val fromPc: Boolean)
+
+/** A PC this phone has paired with, kept so it can switch between PCs and wake them. */
+data class SavedPc(val name: String, val host: String, val port: Int, val code: String, val mac: String?)
+
+/** Built-in keys the PC can press (same ids as the agent's apps.KEYS). */
+val KEY_NAMES = linkedMapOf(
+    "screen_record" to "Screen record", "snip" to "Snip", "screenshot" to "Screenshot", "show_desktop" to "Desktop",
+    "task_view" to "Task view", "game_bar" to "Game Bar", "clipboard_history" to "Clipboard history", "emoji" to "Emoji",
+    "copy" to "Copy", "paste" to "Paste", "undo" to "Undo", "save" to "Save",
 )
 
 data class Gpu(val name: String?, val temp: Double?, val load: Double?, val memUsed: Double?, val memTotal: Double?)
@@ -89,6 +113,10 @@ internal fun parseWelcome(j: JSONObject) = Welcome(
     cores = j.optInt("cores"), gpu = if (j.isNull("gpu")) null else j.optString("gpu"),
     apps = j.optJSONArray("apps")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
     version = j.optString("version"),
+    model = j.optString("model").takeIf { it.isNotBlank() && it != "null" },
+    ram = j.dbl("ram"),
+    ip = j.optString("ip").takeIf { it.isNotBlank() && it != "null" },
+    mac = j.optString("mac").takeIf { it.isNotBlank() && it != "null" },
 )
 
 internal fun parseStats(j: JSONObject): Stats {

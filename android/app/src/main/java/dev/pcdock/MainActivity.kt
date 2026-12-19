@@ -2,6 +2,8 @@ package dev.pcdock
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +32,27 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
         setContent { PcDockTheme { PcDockApp(vm, dimmer) } }
+        if (savedInstanceState == null) handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** Something shared to "Send to PC": files go to the PC's Downloads, a link opens there, text goes to its clipboard. */
+    private fun handleShare(intent: Intent?) {
+        intent ?: return
+        @Suppress("DEPRECATION")
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                if (uri != null) vm.sendFiles(listOf(uri))
+                else intent.getStringExtra(Intent.EXTRA_TEXT)?.let(vm::shareText)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { vm.sendFiles(it) }
+        }
+        intent.action = null
     }
 
     // Keep Wi-Fi out of power-save while the dock is on screen: stats and taps arrive without the

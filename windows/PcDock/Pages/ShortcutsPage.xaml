@@ -6,25 +6,41 @@
 
     <ScrollViewer>
         <StackPanel Padding="36,20,36,36" MaxWidth="980" Spacing="{StaticResource SettingsCardSpacing}">
-            <TextBlock Text="Shortcuts" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock Text="Apps" Style="{StaticResource PageTitleStyle}" />
             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                       Text="Buttons in &quot;Open on PC&quot; on your phone's Controls page. A shortcut can open an app, a file, a folder or a web address. Changes save on their own." />
+                       Text="The keys on your phone's Apps page, in this order. The first ones also sit along the bottom of Home. Changes save on their own." />
 
-            <TextBlock Text="Your shortcuts" Style="{StaticResource GroupHeaderStyle}" />
-            <StackPanel x:Name="List" Spacing="{StaticResource SettingsCardSpacing}" />
-            <TextBlock x:Name="EmptyText" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="No shortcuts yet. Add one below." Margin="0,4,0,4" />
-
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-                <Button x:Name="AddButton" Style="{StaticResource AccentButtonStyle}" Click="OnAdd">
+            <Grid ColumnSpacing="8" Margin="0,16,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <AutoSuggestBox x:Name="Search" PlaceholderText="Add an app from this PC" QueryIcon="Find"
+                                TextChanged="OnSearch" SuggestionChosen="OnChosen" QuerySubmitted="OnSubmitted"
+                                UpdateTextOnSelect="False" />
+                <DropDownButton x:Name="KeyButton" Grid.Column="1">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE710;" FontSize="14" />
-                        <TextBlock Text="Add shortcut" />
+                        <FontIcon Glyph="&#xE765;" FontSize="14" />
+                        <TextBlock Text="Add key" />
+                    </StackPanel>
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="KeyMenu" Placement="BottomEdgeAlignedRight" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <Button Grid.Column="2" Click="OnAddOther">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE71B;" FontSize="14" />
+                        <TextBlock Text="File, folder or link" />
                     </StackPanel>
                 </Button>
-                <TextBlock x:Name="SavedText" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
+            </Grid>
+            <TextBlock x:Name="SavedText" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <StackPanel x:Name="List" Spacing="{StaticResource SettingsCardSpacing}" />
+            <TextBlock x:Name="EmptyText" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="No apps yet. Search above to add one." Margin="0,4,0,4" />
         </StackPanel>
     </ScrollViewer>
 </Page>

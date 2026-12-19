@@ -56,10 +56,20 @@ public sealed partial class LayoutPage : Page
             ? "This PC isn't reporting CPU temperature, so the phone shows CPU load. Run LibreHardwareMonitor to add it."
             : "The large number on the left of the home screen.";
         GraphToggle.IsOn = _link.Bool("layout", "heroGraph", true);
+        Select(HeroStyleBox, _link.Str("layout", "heroStyle", "number"));
+        Select(HomeRowBox, _link.Str("layout", "homeRow", "apps"));
+        QuickExpander.IsEnabled = _link.Str("layout", "homeRow", "apps") == "actions";
+        Select(ColumnsBox, ((int)_link.Num("layout", "appColumns", 6)).ToString());
+        Select(KeyStyleBox, _link.Str("layout", "keyStyle", "tiles"));
+        var nav = _link.Str("layout", "navStyle", "rail");
+        Select(NavBox, nav);
+        RailCard.IsEnabled = nav != "tabs";
         _readouts.Set(_link.List("layout", "readouts"));
         _quick.Set(_link.List("layout", "quickActions"));
         var pages = _link.List("layout", "pages");
+        PageApps.IsOn = pages.Contains("apps");
         PageControls.IsOn = pages.Contains("controls");
+        PageClipboard.IsOn = pages.Contains("clipboard");
         PageProcesses.IsOn = pages.Contains("processes");
         PageDocker.IsOn = pages.Contains("docker");
         Select(RailBox, _link.Str("layout", "railSide", "left"));
@@ -75,6 +85,15 @@ public sealed partial class LayoutPage : Page
 
     void OnHero(object sender, SelectionChangedEventArgs e) => Pick(HeroBox, "hero");
     void OnRail(object sender, SelectionChangedEventArgs e) => Pick(RailBox, "railSide");
+    void OnHeroStyle(object sender, SelectionChangedEventArgs e) => Pick(HeroStyleBox, "heroStyle");
+    void OnHomeRow(object sender, SelectionChangedEventArgs e) => Pick(HomeRowBox, "homeRow");
+    void OnKeyStyle(object sender, SelectionChangedEventArgs e) => Pick(KeyStyleBox, "keyStyle");
+    void OnNav(object sender, SelectionChangedEventArgs e) => Pick(NavBox, "navStyle");
+
+    void OnColumns(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading && ColumnsBox.SelectedItem is ComboBoxItem item) _link.Set("layout", "appColumns", int.Parse((string)item.Tag));
+    }
     void OnDensity(object sender, SelectionChangedEventArgs e) => Pick(DensityBox, "density");
 
     void OnGraph(object sender, RoutedEventArgs e)
@@ -91,7 +110,9 @@ public sealed partial class LayoutPage : Page
     {
         if (_loading) return;
         var pages = new JsonArray();
+        if (PageApps.IsOn) pages.Add(JsonValue.Create("apps"));
         if (PageControls.IsOn) pages.Add(JsonValue.Create("controls"));
+        if (PageClipboard.IsOn) pages.Add(JsonValue.Create("clipboard"));
         if (PageProcesses.IsOn) pages.Add(JsonValue.Create("processes"));
         if (PageDocker.IsOn) pages.Add(JsonValue.Create("docker"));
         _link.Set("layout", "pages", pages);
