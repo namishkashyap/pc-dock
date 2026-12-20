@@ -11,7 +11,9 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Monitor
 import androidx.compose.material.icons.outlined.Mouse
 import androidx.compose.material.icons.outlined.Speed
@@ -99,7 +102,7 @@ private enum class Pointer { Touch, Trackpad }
  * two-finger drag = scroll.
  */
 @Composable
-fun ScreenScreen(host: String, port: Int, code: String, onExit: () -> Unit) {
+fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExit: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     val link = remember(host, port, code, attempt) { ScreenLink(host, port, code) }
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -123,6 +126,7 @@ fun ScreenScreen(host: String, port: Int, code: String, onExit: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf(Pointer.Touch) }
     var keysOn by rememberSaveable { mutableStateOf(true) }
     var statsOn by rememberSaveable { mutableStateOf(false) }
+    var lightOn by rememberSaveable { mutableStateOf(false) }
     var view by remember { mutableStateOf<Rect?>(null) }   // the picture's place when zoomed in; null = fit
     val ctx = LocalContext.current
     val edit = remember { arrayOfNulls<EditText>(1) }
@@ -264,6 +268,7 @@ fun ScreenScreen(host: String, port: Int, code: String, onExit: () -> Unit) {
                 !pictured -> Message("Connecting to the PC screen…", null) {}
             }
             if (statsOn) Stats(link, perf, info, Modifier.align(Alignment.TopStart).padding(8.dp))
+            if (lightOn) BrightnessPanel(light, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
 
         // Tools, in the strip on the right.
@@ -284,6 +289,7 @@ fun ScreenScreen(host: String, port: Int, code: String, onExit: () -> Unit) {
                 Tool(Icons.Outlined.Monitor, "Screen ${i + 1}") { view = null; link.start(mons[(i + 1) % mons.size].index) }
             }
             if (view != null) Tool(Icons.Outlined.FitScreen, "Fit") { view = null }
+            Tool(Icons.Outlined.LightMode, "Light", on = lightOn) { lightOn = !lightOn }
             Tool(Icons.Outlined.Speed, "Stats", on = statsOn) { statsOn = !statsOn }
         }
     }
@@ -423,5 +429,33 @@ private fun Stats(link: ScreenLink, perf: ScreenLink.Perf, info: ScreenLink.Info
         Text("PC → screen ${perf.latencyMs?.let { "$it ms" } ?: "…"} · ping ${perf.rttMs?.let { "$it ms" } ?: "…"}", style = mono, color = Color.White)
         Text("${perf.decoder}${if (perf.lowLatency) " · low latency" else ""}", style = mono, color = Color(0xFFB0B0B0))
         Text("PC clock $clock", style = mono, color = Color(0xFF7CF29A))
+    }
+}
+
+/** Brightness for the Screen view: the phone's own (null = the system's) and the PC's (null = it has no control). */
+class Brightness(
+    val phone: Float?, val system: () -> Float, val setPhone: (Float?) -> Unit,
+    val pc: Int?, val setPc: (Int) -> Unit,
+)
+
+/** A small card over the picture: phone and PC brightness, so neither needs the system shade or the PC's own keys. */
+@Composable
+private fun BrightnessPanel(b: Brightness, modifier: Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.width(360.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
+            .clickable(remember { MutableInteractionSource() }, indication = null) {} // keep touches off the PC
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Brightness", style = T.section, color = C.textHi, modifier = Modifier.weight(1f))
+            if (b.phone != null) Text("Phone: use system", style = T.label, color = C.accent,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { b.setPhone(null) }
+                    .padding(horizontal = 8.dp, vertical = 10.dp))
+        }
+        LiveSlider("Phone", ((b.phone ?: b.system()) * 100).roundToInt(), enabled = true) { b.setPhone(it.coerceAtLeast(1) / 100f) }
+        if (b.pc != null) LiveSlider("PC", b.pc, enabled = true, onSend = b.setPc)
+        else Text("This PC doesn't offer a brightness control for its screen.", style = T.label, color = C.textLow)
     }
 }

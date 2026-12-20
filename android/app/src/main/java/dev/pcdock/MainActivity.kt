@@ -94,6 +94,22 @@ class Dimmer(private val activity: Activity) {
     /** Set from the PC's dock settings. 0 = never dim. */
     var idleMinutes: Int = 5
     private var lastTouch = SystemClock.elapsedRealtime()
+    private val prefs = activity.getSharedPreferences("dimmer", Activity.MODE_PRIVATE)
+
+    /** The phone's own brightness for this app, 0.01..1, set from the Screen view; null = the system's. */
+    var level by mutableStateOf(prefs.getFloat("level", -1f).takeIf { it > 0f })
+        private set
+
+    fun changeLevel(v: Float?) {
+        level = v?.coerceIn(0.01f, 1f)
+        prefs.edit().putFloat("level", level ?: -1f).apply()
+        apply()
+    }
+
+    /** Where the system's brightness is now, 0..1 (to start the slider from). */
+    fun systemLevel(): Float = runCatching {
+        android.provider.Settings.System.getInt(activity.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+    }.getOrDefault(0.5f).coerceIn(0.01f, 1f)
 
     /** Returns true if this touch woke the screen (so it should not also press a button). */
     fun touch(): Boolean {
@@ -113,7 +129,7 @@ class Dimmer(private val activity: Activity) {
 
     private fun apply() {
         val lp = activity.window.attributes
-        lp.screenBrightness = if (dimmed) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        lp.screenBrightness = if (dimmed) 0.02f else level ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         activity.window.attributes = lp
     }
 }

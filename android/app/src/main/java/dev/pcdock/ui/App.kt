@@ -217,7 +217,10 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
             if (dest == Dest.Screen) {
                 // The PC's screen takes the whole phone; its own Dock button brings the tabs back.
                 Box(Modifier.fillMaxSize().background(Color.Black).padding(safe.padding)) {
-                    ScreenScreen(vm.savedHost, vm.savedPort, vm.savedCode) { select(Dest.Home) }
+                    ScreenScreen(vm.savedHost, vm.savedPort, vm.savedCode,
+                        Brightness(dimmer.level, dimmer::systemLevel, dimmer::changeLevel, stats?.brightness) {
+                            send("brightness", mapOf("level" to it))
+                        }) { select(Dest.Home) }
                 }
             } else when (cfg.layout.navStyle) {
                 "tabs" -> Column(Modifier.fillMaxSize().padding(safe.padding)) {

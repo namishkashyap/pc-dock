@@ -111,7 +111,7 @@ fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.pcdock.data.Me
  * Sends at most every 100 ms while dragging, and once more on release.
  */
 @Composable
-private fun LiveSlider(label: String, remote: Int?, enabled: Boolean, onSend: (Int) -> Unit) {
+internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, onSend: (Int) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableFloatStateOf((remote ?: 0).toFloat()) }
     var lastSent by remember { mutableLongStateOf(0L) }
