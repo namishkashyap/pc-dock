@@ -160,7 +160,7 @@ public sealed partial class LayoutPage : Page
 
     void OnReset(object sender, RoutedEventArgs e)
     {
-        _link.Patch(new JsonObject { ["layout"] = new JsonObject { ["gridCols"] = 6, ["gridRows"] = 4 } });
+        _link.Patch(new JsonObject { ["layout"] = new JsonObject { ["gridCols"] = 5, ["gridRows"] = 3 } });
         Tiles.Save(_link, Tiles.Default);
         _tile = null;
     }

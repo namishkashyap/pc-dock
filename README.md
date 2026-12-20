@@ -73,7 +73,8 @@ Every change is saved and reaches the phone at once. There is no Save button.
 
 | Screen | Shows | Controls |
 |---|---|---|
-| Home | Tiles you arrange yourself (6 × 4 grid): a slim row of readings, now playing, the assistant, quick keys, your first apps; also a big reading with a 90-second graph, this PC, a clock | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
+| Home | Tiles you arrange yourself (up to 6 × 4): a big reading with a 90-second graph, the other readings, this PC and your first apps; now playing, the assistant, quick keys and a clock can be added | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
+| Page under Home | Swipe up from Home: a big clock and date over a wallpaper you pick (a glow, slow strings, a photo from the phone or the PC's own desktop picture), with what's playing and one line of PC stats | Customise: wallpaper, dim, blur, thin or bold clock, what shows. Kept on the phone |
 | Assistant | Tap the string orb (top bar or Home) and talk, or type: "mute for an hour", "open VS Code and Chrome", "what's using the CPU?", "how hot is the GPU?", "set volume to 30", "take a screenshot", "play lo-fi", "lock the PC" | Says the answer aloud (turn it off in the overlay); Undo for volume, brightness, mute and restart. Runs offline on the PC: no account, no cloud, no API key |
 | Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |

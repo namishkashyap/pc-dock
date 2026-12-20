@@ -9,6 +9,7 @@ Protocol (JSON text frames):
   agent  -> {"type":"result","id":7,"ok":true,"message":"Locked"}
 Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key","icon":key|null,"action"}]}
   client -> launch{index}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
+  get_wallpaper -> {"type":"wallpaper","data":base64 JPEG|null} (the desktop picture, for the ambient page),
             add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles}
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
   client -> set_clipboard{text, paste?}
@@ -37,7 +38,7 @@ from websockets.exceptions import ConnectionClosed
 
 from . import config as config_store
 from . import apps as launcher
-from . import clipboard, controls, dockconfig, media, pcinfo, screen
+from . import clipboard, controls, dockconfig, media, pcinfo, screen, wallpaper
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
@@ -192,6 +193,9 @@ class Agent:
                 raise ValueError("Unknown icon")
             png = await blocking(launcher.icon_png, key)
             return {"type": "icon", "key": key, "png": base64.b64encode(png).decode() if png else None}
+        if action == "get_wallpaper":
+            data = await blocking(wallpaper.jpeg)
+            return {"type": "wallpaper", "data": base64.b64encode(data).decode() if data else None}
         if action == "get_installed":
             items = await blocking(launcher.installed, bool(args.get("refresh")))
             return {"type": "installed", "items": items}

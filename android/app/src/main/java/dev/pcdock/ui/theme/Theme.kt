@@ -55,17 +55,16 @@ data class Layout(
     val appColumns: Int,
     val keyStyle: String,       // tiles | plain
     val tiles: List<Tile> = DefaultTiles,
-    val gridCols: Int = 6,
-    val gridRows: Int = 4,
+    val gridCols: Int = 5,
+    val gridRows: Int = 3,
 )
 
 /** One tile of the bento home: [w] x [h] grid cells. */
 data class Tile(val id: String, val w: Int, val h: Int)
 
-/** The deck's home: a slim row of readings, then now playing, the assistant and quick keys, then apps (6 x 4). */
-val DefaultTiles = listOf(Tile("cpu", 1, 1), Tile("gpu", 1, 1), Tile("memory", 1, 1), Tile("disk", 1, 1),
-    Tile("network", 1, 1), Tile("battery", 1, 1), Tile("media", 2, 2), Tile("assistant", 3, 2), Tile("actions", 1, 2),
-    Tile("apps", 6, 1))
+/** Home (5 x 3): the big CPU reading, six readings around it, then apps. Now playing and the assistant can be added. */
+val DefaultTiles = listOf(Tile("hero", 2, 2), Tile("gpu", 1, 1), Tile("memory", 1, 1), Tile("disk", 1, 1),
+    Tile("network", 1, 1), Tile("battery", 1, 1), Tile("pc", 1, 1), Tile("apps", 5, 1))
 val TileIds = listOf("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions", "media",
     "assistant")
 
@@ -96,7 +95,7 @@ data class DockConfig(val look: Look, val layout: Layout, val behavior: Behavior
             Layout(
                 hero = "cpu_temp", heroGraph = true, heroStyle = "number",
                 readouts = listOf("gpu", "memory", "disk", "network", "battery"),
-                quickActions = listOf("lock", "sleep", "screenshot"),
+                quickActions = listOf("lock", "toggle_mute", "play_pause", "screen_off"),
                 pages = listOf("apps", "controls", "clipboard", "processes"),
                 railRight = false, showClock = true, compact = false,
                 navStyle = "tabs", homeRow = "apps", appColumns = 6, keyStyle = "tiles",

@@ -45,11 +45,11 @@ PRESET_LOOK = {
 TILES = ("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions", "media",
          "assistant")
 TILE_MIN_W = {"apps": 2, "media": 2, "assistant": 2}
-# The deck's home (6 x 4): a slim row of readings, then now playing, the assistant and quick keys, then apps.
-DEFAULT_TILES = [{"id": "cpu", "w": 1, "h": 1}, {"id": "gpu", "w": 1, "h": 1}, {"id": "memory", "w": 1, "h": 1},
+# Home (5 x 3): the big CPU reading, six readings around it, then apps. Now playing and the assistant are
+# tiles you can add from the Windows designer.
+DEFAULT_TILES = [{"id": "hero", "w": 2, "h": 2}, {"id": "gpu", "w": 1, "h": 1}, {"id": "memory", "w": 1, "h": 1},
                  {"id": "disk", "w": 1, "h": 1}, {"id": "network", "w": 1, "h": 1}, {"id": "battery", "w": 1, "h": 1},
-                 {"id": "media", "w": 2, "h": 2}, {"id": "assistant", "w": 3, "h": 2}, {"id": "actions", "w": 1, "h": 2},
-                 {"id": "apps", "w": 6, "h": 1}]
+                 {"id": "pc", "w": 1, "h": 1}, {"id": "apps", "w": 5, "h": 1}]
 
 HEROES = ("cpu_temp", "cpu_load", "gpu_temp", "gpu_load", "memory", "clock")
 READOUTS = ("cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime")
@@ -76,13 +76,13 @@ DEFAULT = {
         "heroGraph": True,
         "heroStyle": "number",        # number | gauge (a dial around the big reading)
         "readouts": ["gpu", "memory", "disk", "network", "battery"],
-        "quickActions": ["lock", "sleep", "screenshot"],
+        "quickActions": ["lock", "toggle_mute", "play_pause", "screen_off"],
         "pages": ["apps", "controls", "clipboard", "processes"],
         "railSide": "left",
         "navStyle": "tabs",
         "tiles": [dict(t) for t in DEFAULT_TILES],
-        "gridCols": 6,
-        "gridRows": 4,
+        "gridCols": 5,
+        "gridRows": 3,
         "homeRow": "apps",            # apps | actions: what runs along the bottom of the home screen
         "appColumns": 6,              # keys per row on the Apps page
         "keyStyle": "tiles",          # tiles (Stream Deck-like keys) | plain (icons on the background)
@@ -189,8 +189,8 @@ def validate(cfg) -> dict:
         dl["keyStyle"] = _pick(l.get("keyStyle"), ("tiles", "plain"), dl["keyStyle"])
         dl["showClock"] = bool(l.get("showClock", dl["showClock"]))
         dl["density"] = _pick(l.get("density"), ("comfortable", "compact"), dl["density"])
-        dl["gridCols"] = _clamp(l.get("gridCols", 6), 4, 6, 6)
-        dl["gridRows"] = _clamp(l.get("gridRows", 4), 2, 4, 4)
+        dl["gridCols"] = _clamp(l.get("gridCols", 5), 4, 6, 5)
+        dl["gridRows"] = _clamp(l.get("gridRows", 3), 2, 4, 3)
         if "tiles" not in l and cfg.get("version", 1) < 3 and ("readouts" in l or "homeRow" in l):
             dl["tiles"] = tiles_from(_tiles_from_v2(l), dl["gridCols"], dl["gridRows"], DEFAULT_TILES)
         else:

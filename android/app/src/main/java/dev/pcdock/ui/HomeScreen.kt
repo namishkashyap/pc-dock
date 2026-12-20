@@ -402,13 +402,6 @@ private fun Metric(label: String, value: String, stale: Boolean) {
 }
 
 @Composable
-private fun rememberNow(): LocalDateTime {
-    var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(1000) } }
-    return now
-}
-
-@Composable
 private fun ClockTile(w: Int, h: Int) {
     val now = rememberNow()
     val h24 = DateFormat.is24HourFormat(LocalContext.current)

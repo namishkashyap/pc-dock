@@ -7,3 +7,4 @@ winrt-Windows.Media.Control>=3
 winrt-Windows.Storage.Streams>=3
 winrt-Windows.Foundation>=3
 winrt-Windows.Foundation.Collections>=3
+Pillow>=10

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -184,6 +185,10 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
             is Conn.Reconnecting -> c.pc
             else -> null
         }
+        // The ambient page's wallpaper fills the whole phone, behind the top bar too, as Home slides away.
+        if (pc != null && dest == Dest.Home && HomePage.progress > 0f) {
+            AmbientBackdrop(vm.ambient, Modifier.fillMaxSize().alpha(HomePage.progress))
+        }
         if (pc == null) {
             Box(Modifier.padding(safe.padding)) {
                 ConnectScreen(conn, found, searching, vm.savedHost, vm.savedPort, vm::discover, vm::connect)
@@ -196,7 +201,11 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
                 Box(m) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
-                            Dest.Home -> HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant)
+                            Dest.Home -> HomePager(HomeEdit.editing, home = {
+                                HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant)
+                            }) { goHome ->
+                                AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
+                            }
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
                                 vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
                             Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt)
@@ -283,14 +292,14 @@ private fun Rail(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: 
 }
 
 @Composable
-private fun rememberNow(): LocalDateTime {
+internal fun rememberNow(): LocalDateTime {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(1000) } }
     return now
 }
 
 @Composable
-private fun clockText(now: LocalDateTime): String =
+internal fun clockText(now: LocalDateTime): String =
     DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm").format(now)
 
 /** Floating pill bar (concept 2, "Fluent bento"): icons only, over the content edge. */

@@ -97,6 +97,21 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val voiceLevel = MutableStateFlow(0f)
     val speakReplies = MutableStateFlow(true)
     private var asstTimeout: Job? = null
+    /** The page under Home: its wallpaper and look, kept on the phone. */
+    val ambient = Ambient(app).also { a -> viewModelScope.launch(Dispatchers.IO) { a.load() } }
+
+    /** Ask the PC for its desktop wallpaper (for the page under Home). */
+    fun requestWallpaper() {
+        if (conn.value is Conn.Live) send("get_wallpaper") else ambient.pcNote = "Connect to the PC to use its wallpaper."
+    }
+
+    /** A photo picked on the phone becomes the page's wallpaper. */
+    fun pickPhoto(uri: android.net.Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!runCatching { ambient.setPhoto(getApplication(), uri) }.getOrDefault(false)) tell("Couldn't open that photo")
+        }
+    }
+
     private val voice by lazy {
         Voice(getApplication(),
             onPartial = { t -> assistant.update { it.copy(heard = t) } },
@@ -297,6 +312,10 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 mediaArt.value = j.optString("key") to bmp
                 val m = media.value
                 if (m.art == j.optString("key")) viewModelScope.launch(Dispatchers.Main) { pcMedia.update(m, bmp) }
+            }
+            "wallpaper" -> {
+                val bytes = if (j.isNull("data")) null else runCatching { Base64.decode(j.optString("data"), Base64.DEFAULT) }.getOrNull()
+                viewModelScope.launch(Dispatchers.Main) { ambient.setPc(bytes) }
             }
             "file_ready" -> fileReady?.complete(j)
             "assistant" -> {
