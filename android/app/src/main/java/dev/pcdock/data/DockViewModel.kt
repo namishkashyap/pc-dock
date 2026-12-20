@@ -99,6 +99,17 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     private var asstTimeout: Job? = null
     /** The page under Home: its wallpaper and look, kept on the phone. */
     val ambient = Ambient(app).also { a -> viewModelScope.launch(Dispatchers.IO) { a.load() } }
+    val focus = Focus(app).also { f -> viewModelScope.launch(Dispatchers.IO) { f.load() } }
+
+    /** Focus's log as a CSV in the PC's Downloads. */
+    fun sendFocusLog() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val file = java.io.File(app.cacheDir, "pc-dock-hours-${java.time.LocalDate.now()}.csv")
+            runCatching { file.writeText(focus.csv()) }.onFailure { say("Couldn't write the log", false); return@launch }
+            sendFiles(listOf(Uri.fromFile(file)))
+        }
+    }
 
     /** Ask the PC for its desktop wallpaper (for the page under Home). */
     fun requestWallpaper() {
@@ -411,7 +422,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         val cr = getApplication<Application>().contentResolver
         var last: String? = null
         uris.forEachIndexed { i, uri ->
-            var name = "file"
+            var name = if (uri.scheme == "file") uri.lastPathSegment ?: "file" else "file"
             var size = -1L
             runCatching {
                 cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->

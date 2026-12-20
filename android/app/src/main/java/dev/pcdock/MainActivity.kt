@@ -93,6 +93,8 @@ class Dimmer(private val activity: Activity) {
         private set
     /** Set from the PC's dock settings. 0 = never dim. */
     var idleMinutes: Int = 5
+    /** True while something must stay readable (the focus screen): no dimming. */
+    var hold: Boolean = false
     private var lastTouch = SystemClock.elapsedRealtime()
     private val prefs = activity.getSharedPreferences("dimmer", Activity.MODE_PRIVATE)
 
@@ -121,7 +123,7 @@ class Dimmer(private val activity: Activity) {
     }
 
     fun check() {
-        if (!dimmed && idleMinutes > 0 && SystemClock.elapsedRealtime() - lastTouch > idleMinutes * 60_000L) {
+        if (!dimmed && !hold && idleMinutes > 0 && SystemClock.elapsedRealtime() - lastTouch > idleMinutes * 60_000L) {
             dimmed = true
             apply()
         }

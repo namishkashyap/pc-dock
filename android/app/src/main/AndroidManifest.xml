@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The assistant: speech recognition (asked for on the first tap of the mic). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Focus: silence the phone while the focus screen is up (only if the person allows it in Android settings). -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- Android 11+ only lets the app see the speech recognizer and text-to-speech engines it declares here. -->
     <queries>

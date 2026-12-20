@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.SpaceDashboard
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
@@ -86,6 +87,7 @@ enum class Dest(val id: String, val label: String, val icon: ImageVector) {
     Screen("screen", "Screen", Icons.Outlined.DesktopWindows),
     Apps("apps", "Apps", Icons.Outlined.Apps),
     Controls("controls", "Controls", Icons.Outlined.Tune),
+    Focus("focus", "Focus", Icons.Outlined.Timer),
     Clipboard("clipboard", "Clipboard", Icons.Outlined.ContentPaste),
     More("more", "More", Icons.Outlined.MoreHoriz),
 }
@@ -146,7 +148,7 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
     val safe = rememberSafeEdges()
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
-    val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.More || it.id in cfg.layout.pages }
+    val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Focus || it == Dest.More || it.id in cfg.layout.pages }
     val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it.id in cfg.layout.pages }
     val section = sections.firstOrNull { it.id == moreId } ?: MoreSection.Pcs
     val dest = dests.firstOrNull { it.id == destId } ?: Dest.Home
@@ -157,6 +159,12 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
     val shift = if (cfg.behavior.burnInShift) listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2)[shiftStep] else 0 to 0
 
     LaunchedEffect(cfg.behavior.dimAfterMin) { dimmer.idleMinutes = cfg.behavior.dimAfterMin }
+    // Focus: its timer runs whatever page is up; a finished block wakes the screen and shows itself.
+    val focus = vm.focus
+    LaunchedEffect(Unit) { while (true) { focus.tick(); delay(1000) } }
+    LaunchedEffect(focus.finished) { if (focus.finished != null) { dimmer.touch(); if (!focus.fullScreen) destId = "focus" } }
+    LaunchedEffect(focus.fullScreen) { dimmer.hold = focus.fullScreen; if (focus.fullScreen) dimmer.touch() }
+    LaunchedEffect(focus.fullScreen, focus.running, focus.silence) { focus.quiet(focus.fullScreen && focus.running && focus.silence) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); dimmer.check() } }
     // Keep the ping in the top bar fresh.
     LaunchedEffect(conn is Conn.Live) { while (conn is Conn.Live) { vm.ping(); delay(15_000) } }
@@ -209,6 +217,7 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
                                 vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
                             Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt)
+                            Dest.Focus -> FocusScreen(focus, vm::sendFocusLog)
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Screen -> {}
                             Dest.More -> MoreScreen(sections, section, { moreId = it.id }) { s ->
@@ -235,7 +244,7 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
                 "tabs" -> Column(Modifier.fillMaxSize().padding(safe.padding)) {
                     if (HomeEdit.editing && dest == Dest.Home) {
                         EditBar(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)
-                    } else TopTabs(dests, dest, select, live, pc.name, latency, listen)
+                    } else TopTabs(dests, dest, select, live, pc.name, latency, listen) { FocusChip(focus) { select(Dest.Focus) } }
                     content(Modifier.weight(1f).fillMaxWidth())
                 }
                 "floating" -> Box(Modifier.fillMaxSize().padding(safe.padding)) {
@@ -256,6 +265,8 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
                 listen = listen, stop = vm::stopListening, ask = vm::ask, undo = vm::undoAssistant,
                 close = vm::closeAssistant, setSpeak = vm::setSpeakReplies))
         }
+        // The focus screen covers everything, the PC or no PC.
+        if (focus.fullScreen) FocusMode(focus, safe)
         if (dimmer.dimmed) Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.6f)))
     }
 }
@@ -330,11 +341,13 @@ private fun FloatingNav(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit,
 /** Bento tabs along the top: the page you are on is a filled pill; the PC, its ping and the clock sit on the right. */
 @Composable
 private fun TopTabs(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String, latency: Int?,
-                    assistant: () -> Unit) {
+                    assistant: () -> Unit, timer: @Composable () -> Unit = {}) {
     val now = rememberNow()
     Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         dests.forEach { d -> TabPill(d.label, d == dest) { onSelect(d) } }
         Spacer(Modifier.weight(1f))
+        timer()
+        Spacer(Modifier.width(12.dp))
         AssistantButton(38.dp, assistant)
         Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(24.dp).background(C.line))
         Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm))

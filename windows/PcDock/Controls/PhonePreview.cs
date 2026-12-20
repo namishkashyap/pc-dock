@@ -302,9 +302,10 @@ public sealed class PhonePreview : UserControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var pages = _link.List("layout", "pages");
-        var labels = new List<string> { "Home" };
-        foreach (var (id, label) in new[] { ("apps", "Apps"), ("controls", "Controls"), ("clipboard", "Clipboard") })
-            if (pages.Contains(id)) labels.Add(label);
+        // The same tabs, in the same order, as the phone: Home, Screen, Focus and More are always there.
+        var labels = new List<string> { "Home", "Screen" };
+        foreach (var (id, label) in new[] { ("apps", "Apps"), ("controls", "Controls"), ("focus", "Focus"), ("clipboard", "Clipboard") })
+            if (id == "focus" || pages.Contains(id)) labels.Add(label);
         labels.Add("More");
         foreach (var label in labels)
         {
@@ -354,8 +355,10 @@ public sealed class PhonePreview : UserControl
         }
         var pages = _link.List("layout", "pages");
         stack.Children.Add(RailItem("\uE80F", "Home", true));
+        stack.Children.Add(RailItem("\uE7F4", "Screen", false));
         if (pages.Contains("apps")) stack.Children.Add(RailItem("\uF0E2", "Apps", false));
         if (pages.Contains("controls")) stack.Children.Add(RailItem("\uE9E9", "Controls", false));
+        stack.Children.Add(RailItem("\uE916", "Focus", false));
         if (pages.Contains("clipboard")) stack.Children.Add(RailItem("\uE77F", "Clipboard", false));
 
         var grid = new Grid { Width = RailW, Background = Aurora ? B(Col("surface"), 0.6) : B("surface") };

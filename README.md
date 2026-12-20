@@ -1,28 +1,67 @@
 # PC Dock
 
-Turn an Android phone into a live dock for your Windows PC. Stand the phone next to your PC and see its
-temperature, load, memory, disk, network and battery at a glance. Open any app on the PC with one tap, like a
-Stream Deck with the apps' real icons. Copy text between phone and PC, send files from the phone, see the
-other PCs on your network and wake them. And tap to lock, sleep, change the volume, control music, dim the
-screen or end processes.
+**Your Android phone, a live deck for your Windows PC.**
 
-- **Windows app** (WinUI 3, Fluent 2) to set everything up and style the dock: theme, colours, background,
-  corners, type, the menu style, your apps, pages and screen behaviour. Arrange the phone's Home by dragging its
-  tiles around a live preview, and your phone changes as you drag.
+Stand an Android phone in landscape next to your PC and it becomes a deck for it: live stats, your apps with
+their real icons, media and power controls, a voice assistant, the PC's own screen, and a timer that tracks
+your hours. There is a native Android app, a small Python agent on the PC, and a Windows app to set it all up.
+
+It's made for people who work at a desk: designers, 3D artists, developers and freelancers. It works over
+Wi-Fi, the USB cable or [Tailscale](https://tailscale.com). The phone pairs with a 6-digit code, and nothing
+leaves your network.
+
+![Home: PC stats and your apps, arranged the way you work](docs/screenshots/home.png)
+
+## What's new
+
+- **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
+- **The page under Home:** swipe up for a big clock over a wallpaper you pick, with what's playing and the PC's stats.
+- **Voice assistant:** talk or type to control the PC. It runs offline, answers out loud and can undo. No cloud, no API key.
+- **The PC's screen on the phone (test build):** live, about 50 ms behind, with touch, trackpad and keyboard.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/focus.png" alt="Focus timer beside the week's hours and earnings"><br><sub>Focus: a block running beside the last 7 days' hours and earnings</sub></td>
+<td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: just the time, in huge digits. Hold to end.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/ambient.png" alt="The page under Home with animated strings"><br><sub>Under Home: a big clock over slow animated strings, with PC stats</sub></td>
+<td width="50%"><img src="docs/screenshots/apps.png" alt="Apps page"><br><sub>Apps: open PC apps and shortcut keys with one tap</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/windows-layout.png" alt="Windows app: Layout designer"><br><sub>The Windows app: drag the phone's Home tiles around a live preview</sub></td>
+<td width="50%"><img src="docs/screenshots/windows-appearance.png" alt="Windows app: Appearance"><br><sub>The Windows app: themes, colours, background and type</sub></td>
+</tr>
+</table>
+
+## Focus: time tracking for freelancers
+
+Keep track of the work you do and what to bill for it. Focus puts a timer on the phone beside your PC,
+logs every session and turns the hours into a CSV you can invoice from.
+
+- Add clients or projects, each with an hourly rate and a currency.
+- Count up, or pick a 25, 50 or 90-minute block with a progress ring. Pause, stop, or take a 5-minute break.
+- Go full screen: black, huge digits and nothing else. Hold to end. It can turn on the phone's Do Not Disturb
+  while you work (Android asks you once to allow it).
+- The running timer shows in the top bar on every page, and keeps going if the app is closed.
+- See today's time, a 7-day bar chart, and hours and earnings per project.
+- Delete a session you didn't mean to log, with Undo.
+- Send the whole log to the PC as a CSV (Project, Date, Start, End, Hours, Rate, Amount). It lands in
+  `Downloads\PC Dock`. Everything else stays on the phone.
+
+## What's in it
+
 - **Native Android app** (Kotlin, Jetpack Compose). Full screen, landscape, always on, built for OLED.
   Home is a bento grid of tiles: hold one and drag it somewhere else, or drag its corner to make it bigger.
+- **Windows app** (WinUI 3, Fluent 2) to set everything up and style the deck: theme, colours, background,
+  corners, type, the menu style, your apps, pages and screen behaviour. Arrange the phone's Home by dragging its
+  tiles around a live preview, and your phone changes as you drag.
 - **Small PC agent** (Python) that reads the sensors and runs the controls.
-- Works over **Wi-Fi** (the phone finds the PC by itself), over the **USB cable**, or from anywhere with
-  [Tailscale](https://tailscale.com).
+- Open any app on the PC with one tap, like a Stream Deck. Copy text between phone and PC, send files from the
+  phone, see the other PCs on your network and wake them. Lock, sleep, change the volume, control what's
+  playing, dim the screen or end processes.
 - Nothing leaves your network. The phone has to be paired with a 6-digit code before it can do anything,
   and only the app on the PC itself can change settings.
-
-![The dock on a phone](docs/screenshots/home.png)
-![Your apps, one tap each](docs/screenshots/apps.png)
-![Floating menu and a dial for the big reading](docs/screenshots/floating-dial.png)
-![Controls](docs/screenshots/controls.png)
-![The Windows app: pick the phone's apps](docs/screenshots/windows-apps.png)
-![The Windows app: appearance](docs/screenshots/windows-appearance.png)
 
 ## Quick start
 
@@ -78,6 +117,7 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Assistant | Tap the string orb (top bar or Home) and talk, or type: "mute for an hour", "open VS Code and Chrome", "what's using the CPU?", "how hot is the GPU?", "set volume to 30", "take a screenshot", "play lo-fi", "lock the PC" | Says the answer aloud (turn it off in the overlay); Undo for volume, brightness, mute and restart. Runs offline on the PC: no account, no cloud, no API key |
 | Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
+| Focus | A timer and time log for your work: today, the last 7 days, hours and earnings per project | Pick a project and a length, start, pause, stop, break, full screen with Do Not Disturb, delete with Undo, send the log to the PC as a CSV |
 | Screen (test build) | A PC monitor, live (about 50 ms behind, ~50 fps on Wi-Fi) | Tap or trackpad mouse, scroll, pinch to zoom, typing, shortcut keys; needs ffmpeg 7.1+ on the PC. See [docs/SCREEN-TEST.md](docs/SCREEN-TEST.md) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
 | More › Processes | Busiest processes | End task (hold to confirm) |
