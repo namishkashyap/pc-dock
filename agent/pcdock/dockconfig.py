@@ -42,7 +42,7 @@ PRESET_LOOK = {
 
 # Home is a bento grid: tiles in reading order, each w x h cells, packed first-fit (the phone and the
 # Windows designer use the same packing, so what you drag on the PC is what the phone shows).
-TILES = ("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions")
+TILES = ("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions", "media")
 TILE_MIN_W = {"apps": 2, "actions": 2}
 DEFAULT_TILES = [{"id": "hero", "w": 2, "h": 2}, {"id": "gpu", "w": 1, "h": 1}, {"id": "memory", "w": 1, "h": 1},
                  {"id": "disk", "w": 1, "h": 1}, {"id": "network", "w": 1, "h": 1}, {"id": "battery", "w": 1, "h": 1},

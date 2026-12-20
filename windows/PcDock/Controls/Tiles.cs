@@ -21,6 +21,7 @@ public static class Tiles
         ("clock", "Clock", "Time and date"),
         ("apps", "Apps", "Your first app keys"),
         ("actions", "Buttons", "Lock, media, sleep…"),
+        ("media", "Now playing", "What this PC is playing, with controls"),
     };
 
     public static readonly List<(string Id, int W, int H)> Default = new()
@@ -30,7 +31,7 @@ public static class Tiles
     };
 
     public static string Name(string id) => All.FirstOrDefault(t => t.Id == id).Name ?? id;
-    public static int MinWidth(string id) => id is "apps" or "actions" ? 2 : 1;
+    public static int MinWidth(string id) => id is "apps" or "actions" or "media" ? 2 : 1;
 
     public static int Cols(AgentLink l) => Math.Clamp((int)l.Num("layout", "gridCols", 5), 4, 6);
     public static int Rows(AgentLink l) => Math.Clamp((int)l.Num("layout", "gridRows", 3), 2, 4);

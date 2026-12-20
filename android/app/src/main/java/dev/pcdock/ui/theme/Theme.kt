@@ -64,7 +64,7 @@ data class Tile(val id: String, val w: Int, val h: Int)
 
 val DefaultTiles = listOf(Tile("hero", 2, 2), Tile("gpu", 1, 1), Tile("memory", 1, 1), Tile("disk", 1, 1),
     Tile("network", 1, 1), Tile("battery", 1, 1), Tile("pc", 1, 1), Tile("apps", 5, 1))
-val TileIds = listOf("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions")
+val TileIds = listOf("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions", "media")
 
 data class Behavior(
     val refreshMs: Int,

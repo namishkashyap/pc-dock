@@ -97,13 +97,14 @@ typealias Send = (String, Map<String, Any>) -> Unit
 val TileNames = mapOf(
     "hero" to "Big reading", "cpu" to "CPU", "gpu" to "GPU", "memory" to "Memory", "disk" to "Disk",
     "network" to "Network", "battery" to "Battery", "volume" to "Volume", "uptime" to "Up time", "pc" to "This PC",
-    "clock" to "Clock", "apps" to "App keys", "actions" to "Quick actions",
+    "clock" to "Clock", "apps" to "App keys", "actions" to "Quick actions", "media" to "Now playing",
 )
 private val TileHints = mapOf(
     "hero" to "The reading you chose on the PC, with its graph", "cpu" to "Load and temperature", "gpu" to "Temperature and load",
     "memory" to "In use, with a bar", "disk" to "Space used on the system drive", "network" to "Download and upload speed",
     "battery" to "Charge and power", "volume" to "Tap to mute", "uptime" to "Time since the last restart",
     "pc" to "Name and connection", "clock" to "Time and date", "apps" to "Your first app keys", "actions" to "Lock, mute, play…",
+    "media" to "What your PC is playing, with controls",
 )
 
 /** Home's edit mode, shared with the top bar (which turns into the edit bar while you arrange tiles). */
@@ -127,6 +128,8 @@ fun HomeScreen(
     apps: List<LauncherItem> = emptyList(),
     icons: Map<String, ImageBitmap> = emptyMap(),
     latency: Int? = null,
+    media: dev.pcdock.data.MediaState = dev.pcdock.data.MediaState(false),
+    mediaArt: ImageBitmap? = null,
 ) {
     val layout = Dock.config.layout
     val editing = HomeEdit.editing
@@ -147,10 +150,10 @@ fun HomeScreen(
             onCommit = save,
             modifier = Modifier.fillMaxSize().padding(bottom = if (editing && !inTabs) 72.dp else 0.dp),
             resize = { t, w, h -> t.copy(w = w, h = h) },
-            minWidth = { if (it.id == "apps" || it.id == "actions") 2 else 1 },
+            minWidth = { if (it.id == "apps" || it.id == "actions" || it.id == "media") 2 else 1 },
         ) { t, w, h, lifted ->
             Box(Modifier.fillMaxSize()) {
-                TileBody(t, w, h, pc, s, stale, history, send, open, apps, icons, latency, editing)
+                TileBody(t, w, h, pc, s, stale, history, send, open, apps, icons, latency, editing, media, mediaArt)
                 if (editing) EditMarks(lifted) { save(layout.tiles.filter { it.id != t.id }) }
             }
         }
@@ -163,7 +166,7 @@ fun HomeScreen(
 
 private fun defaultWidth(id: String) = when (id) {
     "apps", "actions" -> 3
-    "hero", "clock" -> 2
+    "hero", "clock", "media" -> 2
     else -> 1
 }
 
@@ -232,12 +235,14 @@ private fun AddTileSheet(tiles: List<Tile>, cols: Int, rows: Int, add: (String) 
 private fun TileBody(
     t: Tile, w: Int, h: Int, pc: Welcome, s: Stats?, stale: Boolean, history: Map<String, List<Float>>,
     send: Send, open: (String) -> Unit, apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, latency: Int?, editing: Boolean,
+    media: dev.pcdock.data.MediaState, mediaArt: ImageBitmap?,
 ) {
     fun tap(f: (() -> Unit)?): (() -> Unit)? = if (editing) null else f
     when (t.id) {
         "hero" -> HeroTile(pc, s, stale, history, w, h, tap(if ("processes" in Dock.config.layout.pages) ({ open("processes") }) else null))
         "pc" -> PcTile(pc, stale, latency, w, tap { open("settings") })
         "clock" -> ClockTile(w, h)
+        "media" -> NowPlayingCard(media, mediaArt, send, Modifier.fillMaxSize(), cells = h, editing = editing)
         "apps" -> AppKeys(apps, icons, send, open, h, editing)
         "actions" -> ActionKeys(s, send, h, editing)
         else -> {

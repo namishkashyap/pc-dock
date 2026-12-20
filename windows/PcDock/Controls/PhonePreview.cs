@@ -400,8 +400,25 @@ public sealed class PhonePreview : UserControl
         "clock" => ClockTile(h),
         "apps" => AppsTile(w, h, pw, ph),
         "actions" => ActionsTile(w, h, s),
+        "media" => MediaTile(h),
         _ => Readout(id, s, w, h),
     };
+
+    /// <summary>Stand-in for the phone's Now Playing tile (the phone fills it with what this PC is playing).</summary>
+    FrameworkElement MediaTile(int h)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(new Border
+        {
+            Width = h >= 2 ? 72 : 40, Height = h >= 2 ? 72 : 40, CornerRadius = new CornerRadius(10),
+            Background = B(Col("accent"), 0.18), Child = Icon("\uE8D6", h >= 2 ? 28 : 18, B("accent")),
+        });
+        var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
+        col.Children.Add(Txt("Now playing", h >= 2 ? 18 : 14, "text", true));
+        col.Children.Add(Txt("Song · Artist, from any app", 13, "textMuted"));
+        row.Children.Add(col);
+        return Card(row, 16);
+    }
 
     static bool Muted(JsonObject? s) => s?["audio"]?["muted"] is JsonValue v && v.TryGetValue<bool>(out var m) && m;
 

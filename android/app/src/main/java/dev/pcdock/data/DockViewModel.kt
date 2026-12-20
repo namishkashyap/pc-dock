@@ -89,12 +89,17 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val transfer = MutableStateFlow<Transfer?>(null)
     val latency = MutableStateFlow<Int?>(null)
     val savedPcs = MutableStateFlow<List<SavedPc>>(emptyList())
+    /** What the PC is playing, and its album art (the latest picture only). */
+    val media = MutableStateFlow(MediaState(false))
+    val mediaArt = MutableStateFlow<Pair<String, android.graphics.Bitmap>?>(null)
+    private val pcMedia by lazy { PcMediaSession(getApplication()) { a, args -> send(a, args) } }
 
     private val waiters = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
     private val iconRequests = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
     private val iconDir by lazy { File(app.filesDir, "icons").apply { mkdirs() } }
-    private val quiet = setOf("get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles")
+    private val quiet = setOf("media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
+        "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles")
 
     val savedHost: String get() = prefs.getString("host", "") ?: ""
     val savedPort: Int get() = prefs.getInt("port", 8765)
@@ -130,6 +135,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         lastWelcome = null
         stats.value = null
         history.value = emptyMap()
+        clearMedia()
         if (forget) prefs.edit().remove("code").apply()
         conn.value = Conn.Idle
         discover()
@@ -145,7 +151,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         val request = Request.Builder().url("ws://$host:$savedPort").build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "pcdock-android/0.4").toString())
+                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "pcdock-android/0.5").toString())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -162,7 +168,13 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    private fun clearMedia() {
+        media.value = MediaState(false)
+        viewModelScope.launch(Dispatchers.Main) { pcMedia.update(null, null) }
+    }
+
     private fun dropped() {
+        clearMedia()
         if (!wantConnected) return
         val pc = lastWelcome
         if (pc == null) {
@@ -267,6 +279,18 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             "clip_history" -> {
                 val a = j.optJSONArray("items") ?: return
                 clips.value = List(a.length()) { parseClip(a.getJSONObject(it)) }
+            }
+            "media" -> {
+                val m = parseMedia(j)
+                media.value = m
+                viewModelScope.launch(Dispatchers.Main) { pcMedia.update(m, mediaArt.value?.takeIf { it.first == m.art }?.second) }
+            }
+            "media_art" -> {
+                val bytes = runCatching { Base64.decode(j.optString("data"), Base64.DEFAULT) }.getOrNull() ?: return
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+                mediaArt.value = j.optString("key") to bmp
+                val m = media.value
+                if (m.art == j.optString("key")) viewModelScope.launch(Dispatchers.Main) { pcMedia.update(m, bmp) }
             }
             "file_ready" -> fileReady?.complete(j)
             "result" -> onResult(j)
@@ -558,6 +582,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     }.getOrNull()
 
     override fun onCleared() {
+        runCatching { pcMedia.release() }
         wantConnected = false
         ws?.close(1000, null)
     }

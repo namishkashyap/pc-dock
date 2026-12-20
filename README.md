@@ -63,7 +63,7 @@ list and enter the pairing code.
 |---|---|
 | Overview | Agent status, pairing code (copy or make a new one), addresses, connected phones, live readings, preview |
 | Appearance | Theme (Bento, Fluent, Phosphor, Ice, Amber, Midnight, Paper), match the Windows accent, every colour including a second accent, solid, gradient or aurora background, corner roundness, font, fixed-width numbers, text size |
-| Layout | A drag-and-drop designer for Home: drag tiles to move them, drag a corner to resize, × to remove, add tiles (big reading, CPU, GPU, memory, disk, network, battery, volume, up time, this PC, clock, apps, buttons), grid size. Also what the big reading shows, number or dial, history graph, the buttons tile, keys in a row, pages, menu style (side bar, slim side bar, floating pill, tabs along the top), menu side, clock, spacing |
+| Layout | A drag-and-drop designer for Home: drag tiles to move them, drag a corner to resize, × to remove, add tiles (big reading, CPU, GPU, memory, disk, network, battery, volume, up time, this PC, clock, apps, buttons, now playing), grid size. Also what the big reading shows, number or dial, history graph, the buttons tile, keys in a row, pages, menu style (side bar, slim side bar, floating pill, tabs along the top), menu side, clock, spacing |
 | Apps | The phone's app keys as a grid: drag a key to reorder, click it to rename it or change what it opens, × to remove. Search the apps installed on this PC (Store apps too), add shortcut keys (screen record, snip, screenshot, task view, Game Bar, emoji…) or any file, folder or link |
 | Screen and connection | Update speed (up to 4 a second), °C or °F, warm and hot limits, dim timeout, burn-in protection, clipboard to the phone, start the agent with Windows |
 
@@ -73,12 +73,14 @@ Every change is saved and reaches the phone at once. There is no Save button.
 
 | Screen | Shows | Controls |
 |---|---|---|
-| Home | Tiles you arrange yourself: a big reading with a 90-second graph, readings, this PC, a clock, your first apps or buttons | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
+| Home | Tiles you arrange yourself: a big reading with a 90-second graph, readings, this PC, a clock, your first apps or buttons, now playing | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
 | Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
-| Controls | Volume, brightness | Media keys, open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
+| Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
+| Screen (test build) | A PC monitor, live (about 50 ms behind, ~50 fps on Wi-Fi) | Tap or trackpad mouse, scroll, pinch to zoom, typing, shortcut keys; needs ffmpeg 7.1+ on the PC. See [docs/SCREEN-TEST.md](docs/SCREEN-TEST.md) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
 | Processes | Busiest processes | End task (hold to confirm) |
 | Docker | Containers and their state | Start, stop, restart |
+| Phone's media controls | The PC's track in the notification shade and on the lock screen, with art | Play, pause, skip and seek from there or with headphone buttons |
 | PCs | This PC's model, Windows version, processor, graphics, memory, address, latency; other PCs on the network | Switch PC, pair a new one, Wake-on-LAN |
 
 **Send to PC from any app:** share a file, photo or link to **PC Dock** in Android's share sheet. Files land in
@@ -125,7 +127,8 @@ port 8766. The dock's look and layout travel as `{"type":"dock","config":{...}}`
 ## Roadmap
 
 - Home-screen widget and alerts ("CPU over 90 °C")
-- Per-app volume, now playing, a touchpad mode and folders of keys
+- Per-app volume and folders of keys
+- "Play on PC" for links and phone videos, and watching PC videos on the phone
 - Profiles that switch keys with the app in front on the PC
 - Linux and macOS agents
 - An installer, and the agent bundled without needing Python

@@ -154,3 +154,38 @@ internal fun parseStats(j: JSONObject): Stats {
         volume = audio?.dbl("volume")?.toInt(), muted = audio?.optBoolean("muted"),
     )
 }
+
+/** One app that has media open on the PC (Windows media sessions). */
+data class MediaApp(val id: String, val app: String, val current: Boolean)
+
+/**
+ * What the PC is playing. [pos] was true at [atMs] (this phone's elapsedRealtime when the message came in);
+ * while playing, the position runs on from there at [rate].
+ */
+data class MediaState(
+    val active: Boolean, val id: String = "", val app: String = "", val title: String = "", val artist: String = "",
+    val album: String = "", val playing: Boolean = false, val pos: Double = 0.0, val dur: Double = 0.0,
+    val atMs: Long = 0, val rate: Double = 1.0, val canSeek: Boolean = false, val canNext: Boolean = false,
+    val canPrev: Boolean = false, val canPlayPause: Boolean = false, val art: String? = null,
+    val sessions: List<MediaApp> = emptyList(),
+) {
+    /** Seconds into the track right now. */
+    fun posNow(nowMs: Long = android.os.SystemClock.elapsedRealtime()): Double {
+        val p = if (playing) pos + (nowMs - atMs) / 1000.0 * rate else pos
+        return if (dur > 0) p.coerceIn(0.0, dur) else p.coerceAtLeast(0.0)
+    }
+}
+
+internal fun parseMedia(j: JSONObject): MediaState {
+    if (!j.optBoolean("active")) return MediaState(false)
+    val a = j.optJSONArray("sessions") ?: JSONArray()
+    return MediaState(
+        active = true, id = j.optString("id"), app = j.optString("app"), title = j.optString("title"),
+        artist = j.optString("artist"), album = j.optString("album"), playing = j.optBoolean("playing"),
+        pos = j.optDouble("pos", 0.0), dur = j.optDouble("dur", 0.0), atMs = android.os.SystemClock.elapsedRealtime(),
+        rate = j.optDouble("rate", 1.0).takeIf { it > 0 } ?: 1.0, canSeek = j.optBoolean("canSeek"),
+        canNext = j.optBoolean("canNext"), canPrev = j.optBoolean("canPrev"), canPlayPause = j.optBoolean("canPlayPause"),
+        art = if (j.isNull("art")) null else j.optString("art").ifBlank { null },
+        sessions = List(a.length()) { val o = a.getJSONObject(it); MediaApp(o.optString("id"), o.optString("app"), o.optBoolean("current")) },
+    )
+}

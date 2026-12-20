@@ -46,9 +46,11 @@ import dev.pcdock.ui.theme.T
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ControlsScreen(pc: Welcome, s: Stats?, send: Send) {
+fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.pcdock.data.MediaState = dev.pcdock.data.MediaState(false),
+                   mediaArt: androidx.compose.ui.graphics.ImageBitmap? = null) {
     Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+            NowPlayingCard(media, mediaArt, send, Modifier.fillMaxWidth())
             Card(Modifier.fillMaxWidth()) {
                 SectionTitle("Sound")
                 LiveSlider("Volume", s?.volume, enabled = s?.volume != null) { send("volume", mapOf("level" to it)) }
@@ -57,9 +59,11 @@ fun ControlsScreen(pc: Welcome, s: Stats?, send: Send) {
                     val muted = s?.muted == true
                     ActionTile(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
                         if (muted) "Unmute" else "Mute", { send("toggle_mute", emptyMap()) }, Modifier.weight(1f), toggled = muted, stacked = true)
-                    ActionTile(Icons.Outlined.SkipPrevious, "Previous", { send("prev", emptyMap()) }, Modifier.weight(1f), stacked = true)
-                    ActionTile(Icons.Outlined.PlayArrow, "Play", { send("play_pause", emptyMap()) }, Modifier.weight(1f), stacked = true)
-                    ActionTile(Icons.Outlined.SkipNext, "Next", { send("next", emptyMap()) }, Modifier.weight(1f), stacked = true)
+                    if (!media.active) { // media keys for players that don't report to Windows; otherwise Now Playing has them
+                        ActionTile(Icons.Outlined.SkipPrevious, "Previous", { send("prev", emptyMap()) }, Modifier.weight(1f), stacked = true)
+                        ActionTile(Icons.Outlined.PlayArrow, "Play", { send("play_pause", emptyMap()) }, Modifier.weight(1f), stacked = true)
+                        ActionTile(Icons.Outlined.SkipNext, "Next", { send("next", emptyMap()) }, Modifier.weight(1f), stacked = true)
+                    }
                 }
             }
             Card(Modifier.fillMaxWidth()) {

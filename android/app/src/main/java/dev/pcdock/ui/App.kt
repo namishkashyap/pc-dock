@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
@@ -53,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +80,7 @@ import java.time.format.DateTimeFormatter
 
 enum class Dest(val id: String, val label: String, val icon: ImageVector) {
     Home("home", "Home", Icons.Outlined.SpaceDashboard),
+    Screen("screen", "Screen", Icons.Outlined.DesktopWindows),
     Apps("apps", "Apps", Icons.Outlined.Apps),
     Controls("controls", "Controls", Icons.Outlined.Tune),
     Clipboard("clipboard", "Clipboard", Icons.Outlined.ContentPaste),
@@ -104,12 +107,17 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
     val transfer by vm.transfer.collectAsStateWithLifecycle()
     val latency by vm.latency.collectAsStateWithLifecycle()
     val savedPcs by vm.savedPcs.collectAsStateWithLifecycle()
+    val media by vm.media.collectAsStateWithLifecycle()
+    val mediaArtRaw by vm.mediaArt.collectAsStateWithLifecycle()
+    val mediaArt = remember(mediaArtRaw, media.art) {
+        mediaArtRaw?.takeIf { it.first == media.art }?.second?.asImageBitmap()
+    }
     var destId by rememberSaveable { mutableStateOf("home") }
     val send: Send = { a, args -> vm.send(a, args) }
     val cfg = Dock.config
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
-    val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Settings || it.id in cfg.layout.pages }
+    val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Settings || it.id in cfg.layout.pages }
     val dest = dests.firstOrNull { it.id == destId } ?: Dest.Home
 
     // Burn-in protection: move everything by up to 2 dp every 2 minutes.
@@ -158,13 +166,14 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
                 Box(m) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
-                            Dest.Home -> HomeScreen(pc, stats, !live, history, send, { destId = it }, launcher, icons, latency)
+                            Dest.Home -> HomeScreen(pc, stats, !live, history, send, { destId = it }, launcher, icons, latency, media, mediaArt)
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
                                 vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
-                            Dest.Controls -> ControlsScreen(pc, stats, send)
+                            Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt)
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Processes -> ProcessesScreen(procs, send)
                             Dest.Docker -> DockerScreen(docker, busy, send)
+                            Dest.Screen -> {}
                             Dest.Settings -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
                                 vm::discover, vm::ping, vm::switchTo, vm::wake, { vm.disconnect(false) }, vm::forgetPc)
                         }
@@ -172,7 +181,10 @@ fun PcDockApp(vm: DockViewModel, dimmer: Dimmer) {
                     notice?.let { NoticeBar(it, vm::dismissNotice, send) }
                 }
             }
-            when (cfg.layout.navStyle) {
+            if (dest == Dest.Screen) {
+                // The PC's screen takes the whole phone; its own Dock button brings the tabs back.
+                ScreenScreen(vm.savedHost, vm.savedPort, vm.savedCode) { select(Dest.Home) }
+            } else when (cfg.layout.navStyle) {
                 "tabs" -> Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
                     if (HomeEdit.editing && dest == Dest.Home) {
                         EditBar(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)

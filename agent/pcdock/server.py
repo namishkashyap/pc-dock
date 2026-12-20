@@ -13,6 +13,9 @@ Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key"
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
   client -> set_clipboard{text, paste?}
 Files: client -> file_begin{name,size} -> {"type":"file_ready","id"}, file_chunk{id,data(base64)}, file_end{id}
+Now Playing: agent -> {"type":"media",...} and {"type":"media_art",...}; client -> media_toggle, media_next, media_prev,
+  media_seek{pos}, media_skip{by}, media_select{id} (see media.py)
+Remote screen: a second connection with role "screen" (see screen.py for its messages).
 Admin (the Windows app, from this PC only) can also: set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code,
 and receives {"type":"clients","items":[...]} when phones come and go.
 """
@@ -32,10 +35,10 @@ from websockets.exceptions import ConnectionClosed
 
 from . import config as config_store
 from . import apps as launcher
-from . import clipboard, controls, dockconfig, pcinfo
+from . import clipboard, controls, dockconfig, media, pcinfo, screen
 from .sensors import SensorThread, Stats
 
-VERSION = "0.3.0"
+VERSION = "0.5.0-dev"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "PC Dock"
@@ -67,6 +70,14 @@ class Agent:
         self._clip_seq = clipboard.sequence()
         self._uploads = {}     # id -> {"path", "file", "size", "got", "client"}
         self.last_file = None
+        self.screen_encoder = None  # the first encoder that worked on this PC
+        self.viewers = {}           # ws -> ip, phones watching the screen
+        self.media = None           # media.MediaWatcher, started in main()
+
+    def start_media(self, loop):
+        send = lambda m: loop.call_soon_threadsafe(self._send_all, json.dumps(m), "dock")
+        self.media = media.MediaWatcher(send, send)
+        self.media.start()
 
     # ---------- info ----------
 
@@ -251,6 +262,10 @@ class Agent:
             return await blocking(controls.docker_list)
         if action in ("docker_start", "docker_stop", "docker_restart"):
             return await blocking(controls.docker_action, action.split("_")[1], str(args["id"]))
+        if action.startswith("media_"):
+            if not self.media:
+                raise RuntimeError("Now Playing isn't running")
+            return await blocking(self.media.command, action, args)
         if action == "ping":
             return None
         if action == "open_url":
@@ -352,6 +367,9 @@ class Agent:
                 pass
             return
         self._failed.pop(ip, None)
+        if hello.get("role") == "screen":
+            await self.screen_session(ws, ip)
+            return
         # Admin (settings) access only from this PC itself.
         role = "admin" if hello.get("role") == "admin" and ip in ("127.0.0.1", "::1") else "dock"
         client = Client(ws, ip, str(hello.get("app", "?"))[:40], role)
@@ -361,6 +379,10 @@ class Agent:
         await ws.send(self.launcher_msg())
         if role == "dock":
             await ws.send(self.clip_history_msg())
+            if self.media:
+                if self.media.art:
+                    await ws.send(json.dumps(self.media.art))
+                await ws.send(json.dumps(self.media.state))
         await ws.send(self._stats_text())
         self.clients[ws] = client
         self._send_all(self.clients_msg(), role="admin")
@@ -393,6 +415,141 @@ class Agent:
             self.clients.pop(ws, None)
             self._send_all(self.clients_msg(), role="admin")
             print(f"[dock] {role} disconnected ({ip})")
+
+    # ---------- remote screen ----------
+
+    def _viewers_changed(self):
+        self._send_all(json.dumps({"type": "screen_viewers", "items": sorted(set(self.viewers.values()))}), role="admin")
+
+    async def screen_session(self, ws, ip):
+        """Stream a monitor to this phone and replay its touches. Capture and video run in a child process
+        (screen.VideoProcess) and reach the phone over their own TCP socket; this WebSocket carries control and input."""
+        loop = asyncio.get_running_loop()
+        sock = ws.transport.get_extra_info("socket") if ws.transport else None
+        if sock is not None:  # input and replies go out at once: no Nagle delay
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
+        ffmpeg = screen.find_ffmpeg()
+        mons = screen.monitors()
+        st = {"mon": mons[0], "gen": 0, "args": None, "fails": 0, "enc": None, "tried": (), "port": None, "token": None,
+              "key_soon": False}
+        inp = screen.Input(mons[0])
+        notes: asyncio.Queue = asyncio.Queue()  # ("info"|"error", text) for the phone
+        ready = loop.create_future()
+
+        def info():
+            return json.dumps({"t": "info", "monitors": screen.public(mons), "monitor": st["mon"]["index"],
+                               "width": st["mon"]["w"], "height": st["mon"]["h"], "encoder": st["enc"],
+                               "ffmpeg": bool(ffmpeg), "video": {"port": st["port"], "token": st["token"]}})
+
+        def start(index: int, fps: int, mbps: float, tried=()):
+            st["gen"] += 1
+            st["mon"] = next((m for m in mons if m["index"] == index), mons[0])
+            inp.mon = st["mon"]
+            st["args"] = (index, fps, mbps)
+            st["tried"] = tried
+            order = [e for e in ((self.screen_encoder,) if self.screen_encoder else ()) + screen.ENCODERS
+                     if e and e not in tried]
+            if not order:
+                notes.put_nowait(("error", "No video encoder worked on this PC"))
+                return
+            st["enc"] = order[0]
+            video.send("start", st["gen"], st["mon"], st["enc"], fps, mbps)
+            m = st["mon"]
+            print(f"[screen] {ip}: {m['name']} {m['w']}x{m['h']} at {fps} fps, {mbps} Mbps, {st['enc']}")
+            notes.put_nowait(("info", None))
+
+        def on_event(ev):  # main loop, from the child's events
+            kind = ev[0]
+            if kind == "ready":
+                st["port"], st["token"] = ev[1], ev[2]
+                if not ready.done():
+                    ready.set_result(True)
+            elif kind == "log":
+                print(ev[1])
+            elif kind == "first" and ev[1] == st["gen"]:
+                self.screen_encoder = ev[2]
+                st["fails"] = 0
+            elif kind == "need_key" and st["args"] and not st["key_soon"]:
+                # The phone (re)connected its video socket and needs a keyframe: restart the stream, at most
+                # one restart per quarter second however many requests come in.
+                st["key_soon"] = True
+
+                def fresh():
+                    st["key_soon"] = False
+                    if st["args"]:
+                        start(*st["args"])
+                loop.call_later(0.25, fresh)
+            elif kind == "end" and ev[1] == st["gen"] and st["args"]:
+                _, _, reason, had_frames = ev
+                if not had_frames:
+                    print(f"[screen] {st['enc']} failed: {reason}")
+                    start(*st["args"], tried=tuple(st["tried"]) + (st["enc"],))
+                    return
+                st["fails"] += 1
+                print(f"[screen] capture stopped ({reason}), restart {st['fails']}")
+                if st["fails"] <= 5:
+                    start(*st["args"])
+                else:
+                    notes.put_nowait(("error", f"Capture stopped: {reason}"))
+            elif kind == "gone" and not closing:
+                notes.put_nowait(("error", "The PC's video process stopped"))
+
+        closing = False
+        video = screen.VideoProcess(lambda ev: loop.call_soon_threadsafe(on_event, ev))
+
+        async def notifier():
+            while True:
+                kind, text = await notes.get()
+                await ws.send(info() if kind == "info" else json.dumps({"t": "error", "message": text}))
+
+        self.viewers[ws] = ip
+        self._viewers_changed()
+        print(f"[screen] {ip} is viewing the screen")
+        task = None
+        try:
+            await asyncio.wait_for(ready, 15)
+            task = asyncio.create_task(notifier())
+            await ws.send(info())
+            if not ffmpeg:
+                await ws.send(json.dumps({"t": "error", "message": "ffmpeg isn't installed on the PC"}))
+            async for raw in ws:
+                if isinstance(raw, bytes):
+                    continue
+                try:
+                    msg = json.loads(raw)
+                    t = msg.get("t")
+                    if t == "sync":
+                        await ws.send(json.dumps({"t": "sync", "c": msg.get("c"), "s": time.time_ns() // 1000}))
+                    elif t == "start" and ffmpeg:
+                        if msg.get("why"):
+                            print(f"[screen] {ip} asked for a restart: {msg['why']}")
+                        mons = screen.monitors()
+                        start(int(msg.get("monitor", 0)), max(5, min(int(msg.get("fps", 60)), 120)),
+                              max(1.0, min(float(msg.get("mbps", 12)), 60.0)))
+                    elif t == "stop":
+                        st["gen"] += 1
+                        st["args"] = None
+                        video.send("stop")
+                    else:
+                        inp.handle(msg)
+                except Exception as e:
+                    print(f"[screen] bad message: {e}")
+        except asyncio.TimeoutError:
+            print("[screen] the video process didn't start")
+            await ws.send(json.dumps({"t": "error", "message": "The PC's video process didn't start"}))
+        except ConnectionClosed:
+            pass
+        finally:
+            closing = True
+            if task:
+                task.cancel()
+            await loop.run_in_executor(None, video.close)
+            self.viewers.pop(ws, None)
+            self._viewers_changed()
+            print(f"[screen] {ip} stopped viewing")
 
     async def pump(self):
         last_procs = 0.0
@@ -467,6 +624,7 @@ async def main(cfg: dict):
     loop = asyncio.get_running_loop()
     agent.details = await loop.run_in_executor(None, pcinfo.details)
     asyncio.create_task(agent.watch_clipboard())
+    agent.start_media(loop)
     await loop.create_datagram_endpoint(lambda: Discovery(cfg), local_addr=("0.0.0.0", cfg["discovery_port"]),
                                         allow_broadcast=True)
     # compression=None: frames are tiny, so deflate only adds latency on Wi-Fi.
