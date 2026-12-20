@@ -68,7 +68,10 @@ The Fluent 2 ramp, scaled by the user's text size (80–140 %):
 | Large title | 34 / 40 | SemiBold |
 | Display | 60 / 68 | SemiBold (the big reading) |
 
-Font: system (Roboto) or IBM Plex Sans. Numbers use tabular figures, or IBM Plex Mono if chosen.
+Font: system (Roboto) or IBM Plex Sans. Numbers (clocks, readings, the Focus timer) use a display font chosen in the
+Windows app: Digital LCD (DSEG7 Classic, the default, drawn over its faint unlit segments), Dot matrix (Doto, round
+dots), Pixel (Departure Mono), or the text font with tabular figures (IBM Plex Mono if chosen). Units such as °C and
+KB/s stay in the text font. Progress shows as rows of small LED blocks.
 Sentence case everywhere.
 
 ## Shape and space

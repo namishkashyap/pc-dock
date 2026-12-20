@@ -129,6 +129,9 @@ public sealed partial class AppearancePage : Page
         RadiusText.Text = $"{RadiusSlider.Value:0}";
         FontBox.SelectedIndex = _link.Str("theme", "font") == "plex" ? 1 : 0;
         MonoNumbers.IsOn = _link.Bool("theme", "monoNumbers");
+        var digits = _link.Str("theme", "digits", "lcd");
+        DigitsBox.SelectedIndex = digits switch { "dots" => 1, "pixel" => 2, "clean" => 3, _ => 0 };
+        MonoCard.IsEnabled = digits == "clean";
         ScaleSlider.Value = Math.Round(_link.Num("theme", "fontScale", 1) * 100);
         ScaleText.Text = $"{ScaleSlider.Value:0}%";
         _loading = false;
@@ -161,6 +164,13 @@ public sealed partial class AppearancePage : Page
     {
         if (_loading || FontBox.SelectedItem is not ComboBoxItem item) return;
         _link.Set("theme", "font", (string)item.Tag);
+    }
+
+    void OnDigits(object sender, SelectionChangedEventArgs e)
+    {
+        if (DigitsBox.SelectedItem is not ComboBoxItem item) return;
+        MonoCard.IsEnabled = (string)item.Tag == "clean";
+        if (!_loading) _link.Set("theme", "digits", (string)item.Tag);
     }
 
     void OnMonoNumbers(object sender, RoutedEventArgs e)

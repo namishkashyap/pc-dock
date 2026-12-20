@@ -72,9 +72,9 @@ fun ProcessesScreen(procs: List<Proc>, send: (String, Map<String, Any>) -> Unit)
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(p.name, style = T.body, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(String.format(Locale.US, "%.1f%%", p.cpu), style = T.num.copy(fontSize = T.text.fontSize),
+                        Text(String.format(Locale.US, "%.1f%%", p.cpu), style = T.numPlain.copy(fontSize = T.text.fontSize),
                             color = if (p.cpu >= 25) C.warm else C.textHi, textAlign = TextAlign.End, modifier = Modifier.width(72.dp))
-                        Text(bytesShort(p.mem), style = T.num.copy(fontSize = T.text.fontSize), color = C.textMid,
+                        Text(bytesShort(p.mem), style = T.numPlain.copy(fontSize = T.text.fontSize), color = C.textMid,
                             textAlign = TextAlign.End, modifier = Modifier.width(96.dp))
                     }
                 }

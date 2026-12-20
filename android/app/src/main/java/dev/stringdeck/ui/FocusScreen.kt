@@ -1,5 +1,12 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -119,7 +126,7 @@ fun FocusScreen(f: Focus, sendLog: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            TimerCard(f, now, Modifier.weight(1.25f).fillMaxHeight(), edit = { editing = it }, add = { adding = true })
+            TimerCard(f, now, Modifier.weight(1.3f).fillMaxHeight(), edit = { editing = it }, add = { adding = true })
             HoursCard(f, Modifier.weight(1f).fillMaxHeight(), sendLog)
         }
         if (editing != null || adding) {
@@ -134,30 +141,8 @@ fun FocusScreen(f: Focus, sendLog: () -> Unit) {
     }
 }
 
-@Composable
-private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -> Unit, add: () -> Unit) {
-    Card(modifier, padding = 20.dp) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val ring = minOf(maxHeight, maxWidth * 0.42f, 290.dp)
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                TimerRing(f, now, ring)
-                Spacer(Modifier.width(20.dp))
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        f.finished != null -> Finished(f, f.finished!!)
-                        f.breakUntil > now -> OnBreak(f, now)
-                        else -> Setup(f, edit, add)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The ring: a focus block fills it once; counting up, it fills once an hour. Time in the middle. */
-@Composable
-private fun TimerRing(f: Focus, now: Long, size: Dp) {
+/** What the timer shows now, how far through it is, and the colour of its state. */
+private class TimerState(f: Focus, now: Long) {
     val elapsed = f.elapsed(now)
     val onBreak = f.breakUntil > now
     val block = f.blockMin * 60_000L
@@ -173,105 +158,141 @@ private fun TimerRing(f: Focus, now: Long, size: Dp) {
         block > 0 -> (elapsed / block.toFloat()).coerceIn(0f, 1f)
         else -> (elapsed % 3_600_000L) / 3_600_000f
     }
-    val track = C.line
-    val accent = if (onBreak) C.accent2 else if (f.paused) C.warm else C.accent
-    Box(Modifier.size(size).semantics { contentDescription = "Timer ${timerText(shown)}" }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = 10.dp.toPx()
-            val inset = w / 2
-            val arcSize = Size(this.size.width - w, this.size.height - w)
-            drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(w))
-            if (progress > 0f) drawArc(accent, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(w, cap = StrokeCap.Round))
+    val word = when {
+        f.finished != null -> "Block done"
+        onBreak -> "Break"
+        f.paused -> "Paused"
+        f.running -> "Focusing"
+        else -> "Ready"
+    }
+}
+
+private val clock = DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)   // 4:28 pm or 16:28, as the phone does
+private fun at(ms: Long): String = clock.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+@Composable
+private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -> Unit, add: () -> Unit) {
+    val t = TimerState(f, now)
+    val accent = when { t.onBreak || f.finished != null -> C.accent2; f.paused -> C.warm; else -> C.accent }
+    Card(modifier, padding = 20.dp) {
+        // A status light and word, the project, and the phone's silence switch.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusLight(accent, lit = f.running || t.onBreak || f.finished != null, blink = f.running && !f.paused)
+            Spacer(Modifier.width(10.dp))
+            Text(t.word.uppercase(), style = statusStyle, color = accent)
+            val name = (f.finished?.name ?: f.project?.name).takeIf { f.running || f.finished != null }
+            if (name != null) Text("  ·  $name", style = T.text, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.weight(1f))
+            SilenceSwitch(f)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(timerText(shown), style = T.numXL.copy(fontSize = (size.value / 5f).sp, lineHeight = (size.value / 5f).sp,
-                fontWeight = FontWeight.Light), color = C.textHi, maxLines = 1)
-            Text(
-                when {
-                    onBreak -> "Break"
-                    f.paused -> "Paused"
-                    f.running && block > 0 -> "left of ${f.blockMin} min"
-                    f.running -> f.project?.name ?: "Working"
-                    block > 0 -> "${f.blockMin} min block"
-                    else -> "Count up"
-                },
-                style = T.text, color = if (f.paused) C.warm else C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = size * 0.7f),
-            )
+        // The time, as big as the card allows.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            val text = f.finished?.let { timerText(it.ms) } ?: timerText(t.shown)
+            val size = minOf(maxWidth.value / (text.length * 0.62f), maxHeight.value / 1.08f, 200f)
+            Digits(text, T.display(size), if (f.paused) C.warm else C.textHi, ghost = 0.07f,
+                modifier = Modifier.semantics { contentDescription = "Timer $text" })
+        }
+        SegmentBar(if (f.finished != null) 1f else t.progress, accent, Modifier.fillMaxWidth().height(10.dp), segments = 36,
+            label = "${(t.progress * 100).toInt()} percent through")
+        Text(
+            when {
+                f.finished != null -> f.finished!!.let { s ->
+                    "${hoursText(s.ms)} on ${s.name}" + if (s.rate > 0) " · " + moneyText(s.ms / 3_600_000.0 * s.rate, f.currency) else ""
+                }
+                t.onBreak -> "Stand up, look away from the screen. Back at ${at(f.breakUntil)}."
+                f.paused -> "Paused. The block waits for you."
+                f.running && t.block > 0 -> "${f.blockMin} min block · ends at ${at(now + t.shown)}"
+                f.running -> "Counting up since ${at(now - t.elapsed)}"
+                t.block > 0 -> "A ${f.blockMin} minute block, then a 5 minute break"
+                else -> "Counts up until you stop"
+            },
+            style = T.text, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp, bottom = 14.dp),
+        )
+        when {
+            f.finished != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PrimaryButton("Take 5", { f.takeBreak(5) }, Modifier.width(120.dp))
+                Pill("Another block", false, icon = Icons.Outlined.Replay) { f.start() }
+                Pill("Done", false) { f.finished = null }
+            }
+            t.onBreak -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PrimaryButton("Start the next block", { f.start() }, Modifier.width(200.dp))
+                Pill("End break", false) { f.endBreak() }
+            }
+            f.running -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (f.paused) PrimaryButton("Resume", { f.resume() }, Modifier.width(140.dp))
+                else PrimaryButton("Pause", { f.pause() }, Modifier.width(140.dp))
+                RoundAction(Icons.Outlined.Stop, "Stop and log it") { f.stop() }
+                RoundAction(Icons.Outlined.Fullscreen, "Focus screen") { f.fullScreen = true }
+            }
+            else -> Setup(f, edit, add)
         }
     }
 }
 
+/** A small round light: on and breathing while the clock runs, dim when it doesn't. */
 @Composable
-private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit) {
+private fun StatusLight(color: Color, lit: Boolean, blink: Boolean) {
+    val pulse = if (blink) rememberInfiniteTransition(label = "light").animateFloat(
+        0.45f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "pulse").value else 1f
+    Box(Modifier.size(10.dp).clip(CircleShape).background(if (lit) color.copy(alpha = pulse) else C.textLow.copy(alpha = 0.5f)))
+}
+
+@Composable
+private fun SilenceSwitch(f: Focus) {
     val context = LocalContext.current
-    Text("Project", style = T.label, color = C.textMid)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        f.projects.forEach { p ->
-            Pill(p.name, p.id == f.projectId) { if (p.id == f.projectId && !f.running) edit(p) else f.chooseProject(p.id) }
-        }
-        Pill(if (f.projects.isEmpty()) "Add a project" else "Add", false, icon = Icons.Outlined.Add, onClick = add)
-    }
-    if (f.projects.isNotEmpty() && !f.running) Text("Tap the chosen project again to change its rate.", style = T.label, color = C.textLow)
-    Spacer(Modifier.height(4.dp))
-    Text("Length, in minutes", style = T.label, color = C.textMid)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0 to "Count up", 25 to "25", 50 to "50", 90 to "90").forEach { (m, label) ->
-            Pill(label, f.blockMin == m, enabled = !f.running) { f.chooseBlock(m) }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    if (!f.running) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PrimaryButton("Start", { f.start() }, Modifier.width(160.dp))
-            RoundAction(Icons.Outlined.Fullscreen, "Start on the focus screen") { f.start(); f.fullScreen = true }
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (f.paused) PrimaryButton("Resume", { f.resume() }, Modifier.width(140.dp))
-            else PrimaryButton("Pause", { f.pause() }, Modifier.width(140.dp))
-            RoundAction(Icons.Outlined.Stop, "Stop and log it") { f.stop() }
-            RoundAction(Icons.Outlined.Fullscreen, "Focus screen") { f.fullScreen = true }
-        }
-    }
-    Spacer(Modifier.height(4.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Pill("Silence the phone", f.silence, icon = Icons.Outlined.DoNotDisturbOn) { f.toggleSilence() }
         // Android asks the person once, in its own settings, before an app may turn on Do Not Disturb.
         if (f.silence && !f.canSilence) {
             Text("Allow", style = T.section, color = C.warm,
-                modifier = Modifier.padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                 }.padding(horizontal = 12.dp, vertical = 12.dp))
+        }
+        Pill("Silence phone", f.silence, icon = Icons.Outlined.DoNotDisturbOn) { f.toggleSilence() }
+    }
+}
+
+/** Before a block: which project, how long, and Start. The chosen project shows a pencil: tap it again to edit. */
+@Composable
+private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            f.projects.forEach { p ->
+                val on = p.id == f.projectId
+                Pill(p.name, on, icon = if (on) Icons.Outlined.Edit else null) { if (on) edit(p) else f.chooseProject(p.id) }
+            }
+            Pill(if (f.projects.isEmpty()) "Add a project" else "Add", false, icon = Icons.Outlined.Add, onClick = add)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Count up", 25 to "25", 50 to "50", 90 to "90").forEach { (m, label) ->
+                    Pill(label, f.blockMin == m) { f.chooseBlock(m) }
+                }
+            }
+            PrimaryButton("Start", { f.start() }, Modifier.width(112.dp))
+            RoundAction(Icons.Outlined.Fullscreen, "Start on the focus screen") { f.start(); f.fullScreen = true }
         }
     }
 }
 
+/** 2h 05m: the numbers in the number font, h and m in the text font. */
 @Composable
-private fun Finished(f: Focus, s: Session) {
-    Text("Block done", style = T.title, color = C.textHi)
-    Text("${hoursText(s.ms)} on ${s.name}${if (s.rate > 0) " · " + moneyText(s.ms / 3_600_000.0 * s.rate, f.currency) else ""}",
-        style = T.body, color = C.textMid)
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrimaryButton("Take 5", { f.takeBreak(5) }, Modifier.width(110.dp))
-        Pill("Again", false) { f.start() }
-        Pill("Done", false) { f.finished = null }
+private fun HoursValue(ms: Long, style: androidx.compose.ui.text.TextStyle, color: Color) {
+    val m = (ms / 60_000).toInt()
+    val unit = T.text.copy(fontSize = style.fontSize * 0.5f / T.digitScale)
+    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = hoursText(ms) }) {
+        if (m >= 60) {
+            Digits("${m / 60}", style, color)
+            Text("h", style = unit, color = C.textMid, modifier = Modifier.padding(start = 2.dp, end = 8.dp))
+            Digits("%02d".format(m % 60), style, color)
+        } else Digits("$m", style, color)
+        Text("m", style = unit, color = C.textMid, modifier = Modifier.padding(start = 2.dp))
     }
 }
 
-@Composable
-private fun OnBreak(f: Focus, now: Long) {
-    Text("On a break", style = T.title, color = C.textHi)
-    Text("Stand up, look away from the screen. The next block starts when you're back.", style = T.body, color = C.textMid)
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrimaryButton("Start the next block", { f.start() }, Modifier.width(200.dp))
-        Pill("End break", false) { f.endBreak() }
-    }
-}
-
-/** Today, the week as bars, hours and money per project, and the latest entries. */
+/** Today, the week as LED columns, hours and money per project, and the latest entries. */
 @Composable
 private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
     val today = f.today()
@@ -280,14 +301,18 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
     LaunchedEffect(removed) { if (removed != null) { delay(6000); removed = null } }
     Card(modifier, padding = 20.dp) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text("Today", style = T.label, color = C.textMid)
-                    Text(hoursText(today.sumOf { it.ms }), style = T.numL, color = C.textHi)
+                    Text("TODAY", style = statusStyle, color = C.textMid)
+                    Spacer(Modifier.height(6.dp))
+                    HoursValue(today.sumOf { it.ms }, T.numL, C.textHi)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Last 7 days", style = T.label, color = C.textMid)
-                    Text("${hoursText(week.sumOf { it.ms })} · ${moneyText(f.earned(week), f.currency)}", style = T.num, color = C.textHi)
+                    Text("7 DAYS", style = statusStyle, color = C.textMid)
+                    Spacer(Modifier.height(6.dp))
+                    HoursValue(week.sumOf { it.ms }, T.num, C.textHi)
+                    val money = f.earned(week)
+                    if (money > 0) Text(moneyText(money, f.currency), style = T.text.copy(fontFeatureSettings = "tnum"), color = C.accent2)
                 }
             }
             WeekBars(f)
@@ -305,7 +330,7 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
                 }
             }
             if (f.sessions.isNotEmpty()) {
-                Text("Latest", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+                Text("LATEST", style = statusStyle, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
                 val t = DateTimeFormatter.ofPattern("EEE HH:mm")
                 f.sessions.take(4).forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -334,25 +359,35 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
     }
 }
 
-/** Seven small bars, the last seven days; today in the accent. */
+/** The last seven days as stacks of LED blocks, one block per half hour (taller days scale down); today in the accent. */
 @Composable
 private fun WeekBars(f: Focus) {
     val days = f.daily(7)
-    val max = (days.maxOf { it.second }).coerceAtLeast(3_600_000L)
+    val blocks = 8
+    val max = (days.maxOf { it.second }).coerceAtLeast(blocks * 1_800_000L)
     val accent = C.accent
-    val dim = C.accent.copy(alpha = 0.35f)
-    val track = C.line.copy(alpha = 0.5f)
-    Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val dim = C.accent.copy(alpha = 0.45f)
+    val off = C.line.copy(alpha = 0.6f)
+    Row(Modifier.fillMaxWidth().height(84.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         days.forEachIndexed { i, (d, ms) ->
+            val isToday = i == days.lastIndex
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.weight(1f).fillMaxWidth().semantics { contentDescription = "${d.dayOfWeek} ${hoursText(ms)}" }) {
-                    val r = CornerRadius(4.dp.toPx())
-                    drawRoundRect(track, cornerRadius = r)
-                    val h = size.height * (ms / max.toFloat())
-                    if (h > 0f) drawRoundRect(if (i == days.lastIndex) accent else dim, Offset(0f, size.height - h), Size(size.width, h), r)
+                    val gap = 3.dp.toPx()
+                    val h = (size.height - gap * (blocks - 1)) / blocks
+                    val lit = ms / max.toFloat() * blocks
+                    val r = CornerRadius(2.dp.toPx())
+                    for (b in 0 until blocks) {
+                        val y = size.height - (b + 1) * h - b * gap
+                        val fill = (lit - b).coerceIn(0f, 1f)
+                        drawRoundRect(off, Offset(0f, y), Size(size.width, h), r)
+                        if (fill > 0f) drawRoundRect((if (isToday) accent else dim).copy(alpha = if (isToday) 0.4f + 0.6f * fill else 0.2f + 0.25f * fill),
+                            Offset(0f, y), Size(size.width, h), r)
+                    }
                 }
+                Spacer(Modifier.height(4.dp))
                 Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = T.label,
-                    color = if (i == days.lastIndex) C.textHi else C.textLow)
+                    color = if (isToday) C.textHi else C.textLow)
             }
         }
     }
@@ -446,7 +481,7 @@ fun FocusChip(f: Focus, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         val block = f.blockMin * 60_000L
         val e = f.elapsed(now)
-        Text(timerText(if (block > 0) block - e else e), style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textHi, maxLines = 1)
+        Digits(timerText(if (block > 0) block - e else e), T.num.copy(fontSize = T.num.fontSize * 0.85f), C.textHi)
     }
 }
 
@@ -478,16 +513,12 @@ fun FocusMode(f: Focus, safe: SafeEdges) {
                 },
                 style = T.title.copy(fontWeight = FontWeight.Normal), color = Color.White.copy(alpha = 0.6f), maxLines = 1,
             )
-            Text(
-                if (f.finished != null) hoursText(f.finished!!.ms) else timerText(shown),
-                style = T.numXL.copy(fontSize = 168.sp, lineHeight = 172.sp, letterSpacing = (-4).sp, fontWeight = FontWeight.Light),
-                color = if (f.paused) C.warm else Color.White, maxLines = 1,
-            )
+            val text = if (f.finished != null) timerText(f.finished!!.ms) else timerText(shown)
+            Digits(text, T.display(if (text.length > 5) 150f else 200f, FontWeight.Light), if (f.paused) C.warm else Color.White, ghost = 0.06f,
+                modifier = Modifier.padding(vertical = 12.dp))
             if (f.running && block > 0) {
-                val p = (elapsed / block.toFloat()).coerceIn(0f, 1f)
-                Box(Modifier.width(420.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(p).background(C.accent))
-                }
+                SegmentBar((elapsed / block.toFloat()).coerceIn(0f, 1f), if (f.paused) C.warm else C.accent,
+                    Modifier.width(560.dp).height(8.dp), segments = 50)
             }
             Spacer(Modifier.height(28.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

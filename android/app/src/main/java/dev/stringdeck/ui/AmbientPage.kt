@@ -1,6 +1,7 @@
 package dev.stringdeck.ui
 
 import android.os.Build
+import dev.stringdeck.ui.theme.tempState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -149,26 +150,18 @@ fun AmbientPage(
     Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)) {
         val music = a.showMedia && media.active && media.title.isNotBlank()
         Column(Modifier.align(Alignment.BottomStart).padding(end = if (music) 392.dp else 0.dp)) {
-            Text(
-                clockText(now),
-                style = T.numXL.copy(fontSize = 150.sp, lineHeight = 150.sp, letterSpacing = (-4).sp, shadow = shadow,
-                    fontWeight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light),
-                color = Color.White,
-            )
-            Text(DateTimeFormatter.ofPattern("EEEE, d MMMM").format(now),
-                style = T.title.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Normal, shadow = shadow),
-                color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(start = 6.dp))
-            if (a.showStats && s != null) {
-                val bits = buildList {
-                    add("CPU ${s.cpuLoad.roundToInt()}%")
-                    s.gpu?.temp?.let { add("GPU ${it.roundToInt()}°C") }
-                    add("Memory ${"%.0f".format(s.memUsed / GIB)} of ${"%.0f".format(s.memTotal / GIB)} GB")
-                    s.battery?.let { add("Battery $it%") }
-                }
-                Text(bits.joinToString("  ·  "), style = T.text.copy(shadow = shadow),
-                    color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp, top = 10.dp))
+            // The date, small and spaced out, over the clock.
+            Text(DateTimeFormatter.ofPattern("EEEE  ·  d MMMM").format(now).uppercase(),
+                style = T.label.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
+                color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
+                Digits(clockText(now), T.display(176f, weight).copy(shadow = shadow), Color.White, ghost = 0.07f)
+                // Seconds, small and in the accent: the page is alive without moving anything big.
+                Digits("%02d".format(now.second), T.display(52f, weight).copy(shadow = shadow), C.accent, ghost = 0.12f,
+                    modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
             }
+            if (a.showStats && s != null) Instruments(s, if (music) 3 else 4, shadow, Modifier.padding(start = 4.dp, top = 24.dp))
         }
         if (music) {
             MediaPill(media, art, send, Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp))
@@ -182,6 +175,37 @@ fun AmbientPage(
         }
     }
 }
+
+/** A row of small gauges under the clock: label, reading, and an LED bar for how full it is. */
+@Composable
+private fun Instruments(s: Stats, count: Int, shadow: Shadow, modifier: Modifier) {
+    val items = buildList {
+        add(Gauge("CPU", "${s.cpuLoad.roundToInt()}", "%", (s.cpuLoad / 100).toFloat(), C.accent))
+        s.gpu?.temp?.let { t ->
+            val (hot, _) = tempState(t)
+            add(Gauge("GPU", "${t.roundToInt()}", "°C", (t / 100).toFloat(), if (hot == C.textHi) C.accent2 else hot))
+        }
+        add(Gauge("Memory", "%.1f".format(s.memUsed / GIB), "of %.0f GB".format(s.memTotal / GIB),
+            (s.memUsed / s.memTotal).toFloat(), C.accent))
+        s.battery?.let { add(Gauge("Battery", "$it", "%", it / 100f, if (it <= 20 && s.plugged != true) C.hot else C.accent2)) }
+    }.take(count)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        items.forEach { g ->
+            Column(Modifier.width(112.dp).semantics(mergeDescendants = true) {}) {
+                Text(g.label.uppercase(), style = T.label.copy(letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
+                    color = Color.White.copy(alpha = 0.65f))
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Bottom) {
+                    Digits(g.value, T.num.copy(shadow = shadow), Color.White)
+                    Text(g.unit, style = T.label.copy(shadow = shadow), color = Color.White.copy(alpha = 0.65f), maxLines = 1,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+                }
+                SegmentBar(g.level, g.color, Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp), segments = 10)
+            }
+        }
+    }
+}
+
+private class Gauge(val label: String, val value: String, val unit: String, val level: Float, val color: Color)
 
 @Composable
 private fun GlassButton(icon: ImageVector, label: String, onClick: () -> Unit) {

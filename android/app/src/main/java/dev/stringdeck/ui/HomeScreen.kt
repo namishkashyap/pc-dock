@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.stringdeck.data.LauncherItem
@@ -289,7 +290,7 @@ private fun HeroTile(pc: Welcome, s: Stats?, stale: Boolean, history: Map<String
             Row(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Gauge((graph.lastOrNull() ?: 0f) / 100f, if (stale) C.textLow else v.graphColor, Modifier.fillMaxHeight().aspectRatio(1f)) { large ->
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(v.value, style = if (large) T.numL else T.num, color = valueColor)
+                        Digits(v.value, style = if (large) T.numL else T.num, color = valueColor)
                         Text(v.unit.trim(), style = T.label, color = C.textMid, modifier = Modifier.padding(bottom = 4.dp, start = 2.dp))
                     }
                 }
@@ -299,14 +300,14 @@ private fun HeroTile(pc: Welcome, s: Stats?, stale: Boolean, history: Map<String
             return@Card
         }
         Row(Modifier.padding(top = if (big) 4.dp else 2.dp), verticalAlignment = Alignment.Bottom) {
-            Text(v.value, style = if (big) T.numXL else T.numM, color = valueColor, maxLines = 1)
-            Text(v.unit, style = if (big) T.num else T.label, color = C.textMid, modifier = Modifier.padding(bottom = if (big) 10.dp else 4.dp, start = 4.dp))
+            Digits(v.value, style = if (big) T.numXL else T.numM, color = valueColor)
+            Text(v.unit, style = if (big) T.title.copy(fontWeight = FontWeight.Normal) else T.label, color = C.textMid, modifier = Modifier.padding(bottom = if (big) 10.dp else 4.dp, start = 4.dp))
             if (big && v.metrics.isNotEmpty()) {
                 Spacer(Modifier.width(20.dp))
                 Box(Modifier.padding(bottom = 12.dp).width(1.dp).height(44.dp).background(C.line))
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.padding(bottom = 6.dp)) {
-                    Text(v.metrics[0].second, style = T.numL, color = if (stale) C.textLow else C.textHi, maxLines = 1)
+                    Digits(v.metrics[0].second, style = T.numL, color = if (stale) C.textLow else C.textHi)
                     Text(v.metrics[0].first, style = T.label, color = C.textMid, maxLines = 1)
                 }
             }
@@ -407,7 +408,7 @@ private fun ClockTile(w: Int, h: Int) {
     val h24 = DateFormat.is24HourFormat(LocalContext.current)
     Card(Modifier.fillMaxSize(), padding = 16.dp) {
         Spacer(Modifier.weight(1f))
-        Text(DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm").format(now), style = if (w >= 2 && h >= 2) T.numXL else T.numL, color = C.textHi)
+        Digits(DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm").format(now), style = if (w >= 2 && h >= 2) T.numXL else T.numL, color = C.textHi)
         Text(DateTimeFormatter.ofPattern(if (w >= 2) "EEEE d MMMM" else "EEE d MMM").format(now), style = T.text, color = C.textMid, maxLines = 1)
         Spacer(Modifier.weight(1f))
     }
@@ -514,7 +515,7 @@ private fun CompactReadout(r: Readout, history: Map<String, List<Float>>, onClic
         }
         val graph = r.historyKey?.let { history[it] }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(r.value, style = T.num, color = r.color, maxLines = 1)
+            Digits(r.value, style = T.num, color = r.color)
             val tail = if (r.detail.startsWith("of ")) " / " + r.detail.removePrefix("of ") else if (r.unit.isNotEmpty()) " ${r.unit}" else ""
             if (tail.isNotEmpty()) Text(tail, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp).weight(1f, fill = false))
@@ -541,7 +542,7 @@ private fun FullReadout(r: Readout, w: Int, h: Int, history: Map<String, List<Fl
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = if (i == 0) C.accent else C.accent2, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(text, style = T.num, color = r.color, maxLines = 1)
+                    DigitsWithUnit(text, T.num, T.text, r.color)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -549,7 +550,7 @@ private fun FullReadout(r: Readout, w: Int, h: Int, history: Map<String, List<Fl
         }
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(r.value, style = T.numM, color = r.color, maxLines = 1)
+            Digits(r.value, style = T.numM, color = r.color)
             if (r.unit.isNotEmpty()) Text(" ${r.unit}", style = T.text, color = C.textMid, modifier = Modifier.padding(bottom = 3.dp))
         }
         Text(r.detail, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +39,7 @@ data class Look(
     val radius: Int,
     val font: String,         // "system" (Roboto, Fluent's native choice on Android) or "plex"
     val monoNumbers: Boolean,
+    val digits: String = "lcd", // number font: lcd (7-segment) | dots (dot matrix) | pixel | clean (the text font)
     val scale: Float,
 )
 
@@ -153,14 +156,44 @@ object S {
 val Plex = FontFamily(Font(R.font.plex_sans_regular, FontWeight.Normal), Font(R.font.plex_sans_semibold, FontWeight.SemiBold))
 val PlexMono = FontFamily(Font(R.font.plex_mono_regular, FontWeight.Normal), Font(R.font.plex_mono_medium, FontWeight.Medium))
 
+/** 7-segment digits (DSEG7 Classic, SIL OFL). Regular is the thin clock, Bold everything else. */
+val Lcd = FontFamily(
+    Font(R.font.dseg7_regular, FontWeight.Light), Font(R.font.dseg7_regular, FontWeight.Normal),
+    Font(R.font.dseg7_bold, FontWeight.SemiBold), Font(R.font.dseg7_bold, FontWeight.Bold),
+)
+
+/** Dot matrix (Doto, SIL OFL): a variable font; ROND 100 makes the dots round, the weight makes them bigger. */
+@OptIn(ExperimentalTextApi::class)
+private fun dot(weight: FontWeight, dots: Int) =
+    Font(R.font.doto, weight, variationSettings = FontVariation.Settings(FontVariation.weight(dots), FontVariation.Setting("ROND", 100f)))
+val Dots = FontFamily(dot(FontWeight.Light, 500), dot(FontWeight.Normal, 700), dot(FontWeight.SemiBold, 850), dot(FontWeight.Bold, 900))
+
+/** 8-bit pixels (Departure Mono, SIL OFL): one weight. */
+val Pixel = FontFamily(Font(R.font.departure_mono, FontWeight.Normal))
+
 /** Fluent 2 mobile type ramp: Caption 12, Body 14/16, Title 20, Large title 34, Display 60. Scaled by the user's text size. */
 object T {
     private val look get() = Dock.config.look
     private val sans: FontFamily get() = if (look.font == "plex") Plex else FontFamily.Default
-    private val numbers: FontFamily get() = if (look.monoNumbers) PlexMono else sans
-    private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tnum: Boolean = false, track: Float = 0f) =
-        TextStyle(fontFamily = family, fontSize = (size * look.scale).sp, lineHeight = (line * look.scale).sp, fontWeight = weight,
-            letterSpacing = track.sp, fontFeatureSettings = if (tnum) "tnum" else null)
+    private val plainNumbers: FontFamily get() = if (look.monoNumbers) PlexMono else sans
+    /** The deck's number font, and how much to shrink it so it sits at the size of the text font's digits. */
+    val digitFamily: FontFamily get() = when (look.digits) { "lcd" -> Lcd; "dots" -> Dots; "pixel" -> Pixel; else -> plainNumbers }
+    val digitScale: Float get() = when (look.digits) { "lcd" -> 0.72f; "dots" -> 0.92f; "pixel" -> 0.88f; else -> 1f }
+    val lcd: Boolean get() = look.digits == "lcd"
+    private val numbers get() = digitFamily
+    private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tnum: Boolean = false, track: Float = 0f): TextStyle {
+        val k = if (family == digitFamily && look.digits != "clean") digitScale else 1f
+        val t = if (k != 1f) 0f else track   // the display fonts are drawn on a grid: no tightening
+        return TextStyle(fontFamily = family, fontSize = (size * k * look.scale).sp, lineHeight = (line * look.scale).sp, fontWeight = weight,
+            letterSpacing = t.sp, fontFeatureSettings = if (tnum) "tnum" else null)
+    }
+
+    /** A big display number (clocks, the Focus timer): [size] is the height it should read at, in the text font's terms. */
+    fun display(size: Float, weight: FontWeight = FontWeight.SemiBold): TextStyle {
+        val k = if (look.digits != "clean") digitScale else 1f
+        return TextStyle(fontFamily = digitFamily, fontSize = (size * k).sp, lineHeight = (size * 1.02f).sp, fontWeight = weight,
+            letterSpacing = if (look.digits == "clean") (-size / 40f).sp else 0.sp, fontFeatureSettings = "tnum")
+    }
 
     val label get() = style(sans, 12, 16)
     val text get() = style(sans, 14, 20)
@@ -171,6 +204,8 @@ object T {
     val numL get() = style(numbers, 34, 40, FontWeight.SemiBold, tnum = true)
     val numXL get() = style(numbers, 60, 68, FontWeight.SemiBold, tnum = true, track = -1f)
     val numM get() = style(numbers, 28, 32, FontWeight.SemiBold, tnum = true, track = -0.5f)
+    /** Numbers in the text font, for typed fields and dense lists where a display font would be hard to read. */
+    val numPlain get() = style(plainNumbers, 20, 26, FontWeight.SemiBold, tnum = true)
 }
 
 /** Temperature → colour and the word that always goes with it (colour is never the only signal). */
