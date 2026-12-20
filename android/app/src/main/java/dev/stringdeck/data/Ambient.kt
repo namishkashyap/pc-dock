@@ -26,6 +26,7 @@ class Ambient(context: Context) {
     var dim by mutableFloatStateOf(prefs.getFloat("dim", 0.35f)); private set       // 0..0.8: a black veil over the picture
     var blur by mutableFloatStateOf(prefs.getFloat("blur", 0f)); private set        // 0..24 dp
     var clock by mutableStateOf(prefs.getString("clock", "thin") ?: "thin"); private set  // thin | bold
+    var digits by mutableStateOf(prefs.getString("digits", "lcd") ?: "lcd"); private set  // the clock's font: lcd | pixel | clean
     var showMedia by mutableStateOf(prefs.getBoolean("media", true)); private set
     var showStats by mutableStateOf(prefs.getBoolean("stats", true)); private set
     /** The string wallpaper: its pattern (0 = the original orb), string colours and background (indexes into the lists in StringWallpaper.kt). */
@@ -50,6 +51,7 @@ class Ambient(context: Context) {
     fun changeDim(v: Float) { dim = v.coerceIn(0f, 0.8f); prefs.edit().putFloat("dim", dim).apply() }
     fun changeBlur(v: Float) { blur = v.coerceIn(0f, 24f); prefs.edit().putFloat("blur", blur).apply() }
     fun changeClock(v: String) { clock = v; prefs.edit().putString("clock", v).apply() }
+    fun changeDigits(v: String) { digits = v; prefs.edit().putString("digits", v).apply() }
     fun toggleMedia() { showMedia = !showMedia; prefs.edit().putBoolean("media", showMedia).apply() }
     fun toggleStats() { showStats = !showStats; prefs.edit().putBoolean("stats", showStats).apply() }
     /** A new random pattern, with new string colours. The background stays as chosen. */

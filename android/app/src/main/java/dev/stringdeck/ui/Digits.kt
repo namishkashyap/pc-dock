@@ -2,7 +2,6 @@ package dev.stringdeck.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,8 +17,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.stringdeck.ui.theme.C
-import dev.stringdeck.ui.theme.Dock
 import dev.stringdeck.ui.theme.Lcd
+import dev.stringdeck.ui.theme.Pixel
 import dev.stringdeck.ui.theme.T
 
 /** The unlit segments of an LCD: every digit or letter becomes an 8, so the lit ones sit on a full grid. */
@@ -39,17 +38,6 @@ fun Digits(text: String, style: TextStyle, color: Color, modifier: Modifier = Mo
         Text(unlit(text), style = style.copy(shadow = null), color = color.copy(alpha = color.alpha * ghost), maxLines = 1, softWrap = false,
             modifier = Modifier.clearAndSetSemantics {})
         Text(text, style = style, color = color, maxLines = 1, softWrap = false)
-    }
-}
-
-/** "3 KB/s" → the number in the number font, the unit in the text font (no segment font spells KB/s). */
-@Composable
-fun DigitsWithUnit(text: String, style: TextStyle, unitStyle: TextStyle, color: Color, unitColor: Color = C.textMid) {
-    val cut = text.indexOfFirst { !(it.isDigit() || it == '.' || it == ',' || it == ':' || it == '-') }
-    if (cut <= 0) { Text(text, style = T.numPlain.copy(fontSize = style.fontSize), color = color, maxLines = 1, softWrap = false); return }
-    Row(verticalAlignment = Alignment.Bottom) {
-        Digits(text.substring(0, cut), style, color)
-        Text(text.substring(cut).trimEnd(), style = unitStyle, color = unitColor, maxLines = 1, softWrap = false)
     }
 }
 
@@ -74,6 +62,9 @@ fun SegmentBar(progress: Float, color: Color, modifier: Modifier, segments: Int 
     }
 }
 
-/** A short spaced-out label for status words over a display ("FOCUSING", "TODAY"): the pixel font reads well this small, the others don't. */
-val statusStyle: TextStyle get() = T.label.copy(fontFamily = if (Dock.config.look.digits == "pixel") T.digitFamily else T.numPlain.fontFamily,
+/** A short spaced-out label for status words over a display ("FOCUSING", "TODAY"): in the pixel font when the page uses it. */
+fun statusStyle(digits: String): TextStyle = T.label.copy(fontFamily = if (digits == "pixel") Pixel else T.label.fontFamily,
     fontWeight = FontWeight.SemiBold, letterSpacing = T.label.fontSize * 0.12f)
+
+/** The three number fonts a page can pick, by their stored key and their name. */
+val DigitStyles = listOf("lcd" to "Digital", "pixel" to "Pixel", "clean" to "Clean")

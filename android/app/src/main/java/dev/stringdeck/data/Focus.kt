@@ -46,6 +46,8 @@ class Focus(context: Context) {
     var currency by mutableStateOf(prefs.getString("currency", null) ?: defaultCurrency()); private set
     /** Turn on the phone's Do Not Disturb while the focus screen is up (needs the person's OK in Android settings). */
     var silence by mutableStateOf(prefs.getBoolean("silence", true)); private set
+    /** The timer's font: lcd | pixel | clean. */
+    var digits by mutableStateOf(prefs.getString("digits", "lcd") ?: "lcd"); private set
 
     // The running timer. Kept in prefs so it survives the app being closed.
     var running by mutableStateOf(prefs.getBoolean("running", false)); private set
@@ -132,6 +134,7 @@ class Focus(context: Context) {
     fun chooseProject(id: String) { projectId = id; prefs.edit().putString("project", id).apply() }
     fun chooseBlock(min: Int) { blockMin = min; prefs.edit().putInt("block", min).apply() }
     fun changeCurrency(c: String) { currency = c.trim().take(4); prefs.edit().putString("currency", currency).apply() }
+    fun changeDigits(v: String) { digits = v; prefs.edit().putString("digits", v).apply() }
     fun toggleSilence() { silence = !silence; prefs.edit().putBoolean("silence", silence).apply() }
 
     fun saveProject(id: String?, name: String, rate: Double) {

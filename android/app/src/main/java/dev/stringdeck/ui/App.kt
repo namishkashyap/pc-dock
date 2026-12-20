@@ -288,7 +288,7 @@ private fun Rail(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: 
         val itemH = ((maxHeight - clockH) / n).coerceIn(44.dp, if (slim) 52.dp else 60.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (Dock.config.layout.showClock) {
-                Digits(clockText(now), style = if (slim) T.section else T.num, color = C.textHi)
+                Text(clockText(now), style = if (slim) T.section else T.num, color = C.textHi)
                 if (withDate) Text(DateTimeFormatter.ofPattern("EEE d").format(now), style = T.label, color = C.textMid)
                 Spacer(Modifier.height(if (withDate) 12.dp else 6.dp))
             }
@@ -362,7 +362,7 @@ private fun TopTabs(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, liv
         }
         if (Dock.config.layout.showClock) {
             Spacer(Modifier.width(20.dp))
-            Digits(clockText(now), style = T.numM, color = C.textHi)
+            Text(clockText(now), style = T.numM, color = C.textHi, maxLines = 1, softWrap = false)
         }
     }
 }

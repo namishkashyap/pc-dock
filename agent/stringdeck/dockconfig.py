@@ -57,7 +57,6 @@ QUICK_ACTIONS = ("lock", "toggle_mute", "play_pause", "prev", "next", "vol_down"
 PAGES = ("apps", "controls", "clipboard", "processes")
 NAV_STYLES = ("rail", "icons", "floating", "tabs")   # labelled rail | slim icon rail | floating pill | tabs on top
 FONTS = ("system", "plex")
-DIGITS = ("lcd", "dots", "pixel", "clean")   # number font: 7-segment LCD | dot matrix | 8-bit pixel | the text font
 
 DEFAULT = {
     "version": 3,
@@ -70,7 +69,6 @@ DEFAULT = {
         "radius": 20,
         "font": "system",             # Fluent: native font per platform (Roboto on Android)
         "monoNumbers": False,         # tabular figures in the system font
-        "digits": "lcd",              # number font: lcd | dots | pixel | clean
         "fontScale": 1.0,
     },
     "layout": {
@@ -171,7 +169,6 @@ def validate(cfg) -> dict:
         dt["radius"] = _clamp(t.get("radius", dt["radius"]), 0, 28, 12)
         dt["font"] = _pick(t.get("font"), FONTS, dt["font"])
         dt["monoNumbers"] = bool(t.get("monoNumbers", dt["monoNumbers"]))
-        dt["digits"] = _pick(t.get("digits"), DIGITS, dt["digits"])
         dt["fontScale"] = round(_clamp(t.get("fontScale", 1.0), 0.8, 1.4, 1.0), 2)
     if isinstance(l, dict):
         dl = d["layout"]

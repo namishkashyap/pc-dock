@@ -49,7 +49,6 @@ internal fun parseDock(j: JSONObject): DockConfig {
             radius = t.optInt("radius", d.look.radius),
             font = t.optString("font", d.look.font),
             monoNumbers = t.optBoolean("monoNumbers", d.look.monoNumbers),
-            digits = t.optString("digits", d.look.digits),
             scale = t.optDouble("fontScale", 1.0).toFloat(),
         ),
         Layout(

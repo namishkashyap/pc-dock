@@ -16,7 +16,7 @@ leaves your network.
 
 - **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
 - **The page under Home:** swipe up for a big clock over a wallpaper you pick, with what's playing and the PC's stats.
-- **Number styles:** clocks, readings and the Focus timer in a digital LCD font (with its unlit segments glowing faintly), a dot matrix or 8-bit pixels; pick one in the Windows app under Appearance.
+- **Clock and timer fonts:** the big clock under Home and the Focus timer each pick their own font: Digital (an LCD, its unlit segments glowing faintly), Pixel or Clean. Under Home it's in Customise; on Focus, the Aa button. Every other screen stays in the clean font.
 - **Redesigned page under Home and Focus:** a big LCD clock with ticking seconds and LED gauges for the PC; a Focus timer as big as the card, an LED progress bar and the week in LED columns.
 - **String wallpapers:** shuffle for a new pattern of glowing strings (one orb, two, or long waves), in seven colour sets on eight backgrounds.
 - **Voice assistant:** talk or type to control the PC. It runs offline, answers out loud and can undo. No cloud, no API key.
@@ -180,5 +180,5 @@ commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assista
 
 ## License
 
-MIT. The bundled fonts are under the SIL Open Font License: IBM Plex, DSEG7 (keshikan), Doto (the Doto Project
-Authors) and Departure Mono (Helena Zhang); their licences are in [docs/licenses](docs/licenses).
+MIT. The bundled fonts are under the SIL Open Font License: IBM Plex, DSEG7 (keshikan) and Departure Mono (Helena
+Zhang); their licences are in [docs/licenses](docs/licenses).

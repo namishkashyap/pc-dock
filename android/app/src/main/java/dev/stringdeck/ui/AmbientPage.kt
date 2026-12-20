@@ -149,17 +149,22 @@ fun AmbientPage(
     LaunchedEffect(a.source) { if (a.source == "pc" && a.pcWallpaper == null) requestWallpaper() }
     Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)) {
         val music = a.showMedia && media.active && media.title.isNotBlank()
-        Column(Modifier.align(Alignment.BottomStart).padding(end = if (music) 392.dp else 0.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = if (music) 392.dp else 0.dp)) {
             // The date, small and spaced out, over the clock.
             Text(DateTimeFormatter.ofPattern("EEEE  ·  d MMMM").format(now).uppercase(),
                 style = T.label.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
                 color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
-                Digits(clockText(now), T.display(176f, weight).copy(shadow = shadow), Color.White, ghost = 0.07f)
-                // Seconds, small and in the accent: the page is alive without moving anything big.
-                Digits("%02d".format(now.second), T.display(52f, weight).copy(shadow = shadow), C.accent, ghost = 0.12f,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // As big as fits beside the music card: the pixel and LCD digits are wider than the clean ones.
+                val time = clockText(now)
+                val size = minOf(176f, (maxWidth.value - 96f) / (time.length * 0.6f))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
+                    Digits(time, T.display(size, a.digits, weight).copy(shadow = shadow), Color.White, ghost = 0.07f)
+                    // Seconds, small and in the accent: the page is alive without moving anything big.
+                    Digits("%02d".format(now.second), T.display(size * 0.3f, a.digits, weight).copy(shadow = shadow), C.accent, ghost = 0.12f,
+                        modifier = Modifier.padding(start = 16.dp, bottom = (size * 0.06f).dp))
+                }
             }
             if (a.showStats && s != null) Instruments(s, if (music) 3 else 4, shadow, Modifier.padding(start = 4.dp, top = 24.dp))
         }
@@ -195,7 +200,7 @@ private fun Instruments(s: Stats, count: Int, shadow: Shadow, modifier: Modifier
                 Text(g.label.uppercase(), style = T.label.copy(letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
                     color = Color.White.copy(alpha = 0.65f))
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Bottom) {
-                    Digits(g.value, T.num.copy(shadow = shadow), Color.White)
+                    Text(g.value, style = T.num.copy(shadow = shadow), color = Color.White, maxLines = 1)
                     Text(g.unit, style = T.label.copy(shadow = shadow), color = Color.White.copy(alpha = 0.65f), maxLines = 1,
                         modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
                 }
@@ -285,6 +290,10 @@ private fun CustomiseCard(a: Ambient, pickPhoto: (android.net.Uri) -> Unit, requ
         val pictured = a.source != "aurora"
         LabelledSlider("Dim", a.dim / 0.8f * 100f, pictured) { a.changeDim(it / 100f * 0.8f) }
         if (Build.VERSION.SDK_INT >= 31) LabelledSlider("Blur", a.blur / 24f * 100f, a.picture != null) { a.changeBlur(it / 100f * 24f) }
+        Text("Clock font", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DigitStyles.forEach { (key, name) -> FontChoice(name, key, a.digits == key) { a.changeDigits(key) } }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Clock", style = T.label, color = C.textMid)
@@ -353,6 +362,23 @@ private fun Choice(text: String, on: Boolean, icon: ImageVector? = null, onClick
             if (icon != null) { Icon(icon, contentDescription = null, tint = C.textMid, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
             Text(text, style = T.text, color = if (on) C.textHi else C.textMid)
         }
+    }
+}
+
+/** A font to pick, with "20:45" drawn in it so the choice shows what it looks like. */
+@Composable
+internal fun FontChoice(name: String, key: String, on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.width(112.dp).clip(shape).background(if (on) C.accent.copy(alpha = 0.22f) else C.surfaceHi)
+            .border(1.dp, if (on) C.accent else C.line, shape)
+            .clickable(role = Role.RadioButton, onClick = onClick).semantics { selected = on }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Digits("20:45", T.reading(24, key), if (on) C.textHi else C.textMid, ghost = 0.15f,
+            modifier = Modifier.semantics { contentDescription = name })
+        Text(name, style = T.label, color = if (on) C.textHi else C.textMid)
     }
 }
 

@@ -129,18 +129,9 @@ public sealed class PhonePreview : UserControl
     FontFamily Sans => _link.Str("theme", "font") == "plex"
         ? new FontFamily("ms-appx:///Assets/Fonts/IBMPlexSans-Regular.ttf#IBM Plex Sans")
         : new FontFamily("Segoe UI Variable Text");
-    string Digits => _link.Str("theme", "digits", "lcd");
-    FontFamily Numbers => Digits switch
-    {
-        "lcd" => new FontFamily("ms-appx:///Assets/Fonts/DSEG7Classic-Bold.ttf#DSEG7 Classic"),
-        "dots" => new FontFamily("ms-appx:///Assets/Fonts/Doto.ttf#Doto"),
-        "pixel" => new FontFamily("ms-appx:///Assets/Fonts/DepartureMono-Regular.otf#Departure Mono"),
-        _ => _link.Bool("theme", "monoNumbers")
-            ? new FontFamily("ms-appx:///Assets/Fonts/IBMPlexMono-Medium.ttf#IBM Plex Mono")
-            : new FontFamily("Segoe UI Variable Display"),
-    };
-    /// <summary>The number fonts draw bigger than text at the same size: the 7-segment digits fill the whole em.</summary>
-    double NumScale => Digits switch { "lcd" => 0.72, "dots" => 0.92, "pixel" => 0.88, _ => 1.0 };
+    FontFamily Numbers => _link.Bool("theme", "monoNumbers")
+        ? new FontFamily("ms-appx:///Assets/Fonts/IBMPlexMono-Medium.ttf#IBM Plex Mono")
+        : new FontFamily("Segoe UI Variable Display");
 
     public static Color Parse(string hex)
     {
@@ -337,7 +328,7 @@ public sealed class PhonePreview : UserControl
         status.Children.Add(name);
         if (_link.Bool("layout", "showClock", true))
         {
-            var clock = Txt(DateTime.Now.ToString(ClockFormat, CultureInfo.InvariantCulture), 26 * NumScale, "text", true, Numbers);
+            var clock = Txt(DateTime.Now.ToString(ClockFormat, CultureInfo.InvariantCulture), 26, "text", true, Numbers);
             clock.Margin = new Thickness(14, 0, 0, 0);
             status.Children.Add(clock);
         }
@@ -354,7 +345,7 @@ public sealed class PhonePreview : UserControl
         if (_link.Bool("layout", "showClock", true))
         {
             var now = DateTime.Now;
-            var clock = Txt(now.ToString(ClockFormat, CultureInfo.InvariantCulture), 20 * NumScale, "text", true, Numbers);
+            var clock = Txt(now.ToString(ClockFormat, CultureInfo.InvariantCulture), 20, "text", true, Numbers);
             clock.HorizontalAlignment = HorizontalAlignment.Center;
             var date = Txt(now.ToString("ddd d"), 12, "textMuted");
             date.HorizontalAlignment = HorizontalAlignment.Center;
@@ -474,10 +465,10 @@ public sealed class PhonePreview : UserControl
     FrameworkElement Value(string value, string unit, double size, string color)
     {
         var big = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        big.Children.Add(Txt(value, size * NumScale, color, true, Numbers));
+        big.Children.Add(Txt(value, size, color, true, Numbers));
         if (unit.Length > 0)
         {
-            var u = Txt(unit, Math.Max(13, size * 0.36), "textMuted", false);
+            var u = Txt(unit, Math.Max(13, size * 0.36), "textMuted", false, Numbers);
             u.VerticalAlignment = VerticalAlignment.Bottom;
             u.Margin = new Thickness(2, 0, 0, size * 0.14);
             big.Children.Add(u);
@@ -566,7 +557,7 @@ public sealed class PhonePreview : UserControl
         {
             big.Children.Add(new Rectangle { Width = 1, Fill = B("line"), Margin = new Thickness(20, 8, 20, 8) });
             var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            col.Children.Add(Txt(val, size * 0.55 * NumScale, "text", true, Numbers));
+            col.Children.Add(Txt(val, size * 0.55, "text", true, Numbers));
             col.Children.Add(Txt(label, 13, "textMuted"));
             big.Children.Add(col);
         }
@@ -603,7 +594,7 @@ public sealed class PhonePreview : UserControl
     {
         var now = DateTime.Now;
         var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        col.Children.Add(Txt(now.ToString(ClockFormat, CultureInfo.InvariantCulture), (h >= 2 ? 84 : 40) * NumScale, "text", true, Numbers));
+        col.Children.Add(Txt(now.ToString(ClockFormat, CultureInfo.InvariantCulture), h >= 2 ? 84 : 40, "text", true, Numbers));
         col.Children.Add(Txt(now.ToString("dddd d MMMM"), h >= 2 ? 18 : 13, "textMuted"));
         return Card(col, 18);
     }

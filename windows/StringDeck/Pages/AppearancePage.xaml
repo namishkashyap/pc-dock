@@ -64,16 +64,7 @@
                         <ComboBoxItem Content="IBM Plex Sans" Tag="plex" />
                     </ComboBox>
                 </tk:SettingsCard>
-                <tk:SettingsCard Header="Number style" Description="The font for the phone's clocks, readings and Focus timer.">
-                    <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8EF;" /></tk:SettingsCard.HeaderIcon>
-                    <ComboBox x:Name="DigitsBox" SelectionChanged="OnDigits" MinWidth="200">
-                        <ComboBoxItem Content="Digital LCD" Tag="lcd" />
-                        <ComboBoxItem Content="Dot matrix" Tag="dots" />
-                        <ComboBoxItem Content="Pixel" Tag="pixel" />
-                        <ComboBoxItem Content="Same as the text" Tag="clean" />
-                    </ComboBox>
-                </tk:SettingsCard>
-                <tk:SettingsCard x:Name="MonoCard" Header="Fixed-width numbers" Description="With numbers in the text font: digits use a monospaced font, so readings don't shift as they change.">
+                <tk:SettingsCard Header="Fixed-width numbers" Description="Digits use a monospaced font, so readings don't shift as they change.">
                     <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8EF;" /></tk:SettingsCard.HeaderIcon>
                     <ToggleSwitch x:Name="MonoNumbers" Toggled="OnMonoNumbers" />
                 </tk:SettingsCard>

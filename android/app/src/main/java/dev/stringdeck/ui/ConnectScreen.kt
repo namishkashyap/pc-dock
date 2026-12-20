@@ -138,7 +138,7 @@ fun ConnectScreen(
 @Composable
 private fun Step(n: Int, text: String) {
     Row(Modifier.padding(bottom = 8.dp)) {
-        Text("$n", style = T.numPlain.copy(fontSize = T.text.fontSize), color = C.textLow, modifier = Modifier.width(24.dp))
+        Text("$n", style = T.num.copy(fontSize = T.text.fontSize), color = C.textLow, modifier = Modifier.width(24.dp))
         Text(text, style = T.body, color = C.textHi)
     }
 }
@@ -161,8 +161,8 @@ private fun Field(
             onValueChange = onChange,
             singleLine = true,
             isError = isError,
-            textStyle = T.numPlain.copy(color = C.textHi),
-            placeholder = placeholder?.let { { Text(it, style = T.numPlain, color = C.textLow) } },
+            textStyle = T.num.copy(color = C.textHi),
+            placeholder = placeholder?.let { { Text(it, style = T.num, color = C.textLow) } },
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             shape = RoundedCornerShape(8.dp),

@@ -1,5 +1,8 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.animation.core.tween
@@ -179,18 +182,20 @@ private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusLight(accent, lit = f.running || t.onBreak || f.finished != null, blink = f.running && !f.paused)
             Spacer(Modifier.width(10.dp))
-            Text(t.word.uppercase(), style = statusStyle, color = accent)
+            Text(t.word.uppercase(), style = statusStyle(f.digits), color = accent)
             val name = (f.finished?.name ?: f.project?.name).takeIf { f.running || f.finished != null }
             if (name != null) Text("  ·  $name", style = T.text, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.weight(1f))
+            FontMenu(f)
+            Spacer(Modifier.width(8.dp))
             SilenceSwitch(f)
         }
         // The time, as big as the card allows.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
             val text = f.finished?.let { timerText(it.ms) } ?: timerText(t.shown)
             val size = minOf(maxWidth.value / (text.length * 0.62f), maxHeight.value / 1.08f, 200f)
-            Digits(text, T.display(size), if (f.paused) C.warm else C.textHi, ghost = 0.07f,
+            Digits(text, T.display(size, f.digits), if (f.paused) C.warm else C.textHi, ghost = 0.07f,
                 modifier = Modifier.semantics { contentDescription = "Timer $text" })
         }
         SegmentBar(if (f.finished != null) 1f else t.progress, accent, Modifier.fillMaxWidth().height(10.dp), segments = 36,
@@ -226,6 +231,26 @@ private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -
                 RoundAction(Icons.Outlined.Fullscreen, "Focus screen") { f.fullScreen = true }
             }
             else -> Setup(f, edit, add)
+        }
+    }
+}
+
+/** The timer's font: a small button that opens the three to pick from, each drawn in its own font. */
+@Composable
+private fun FontMenu(f: Focus) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(C.surfaceHi).border(1.dp, C.line, CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Choose the timer's font") { open = true },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Outlined.TextFields, contentDescription = "Timer font", tint = C.textMid, modifier = Modifier.size(20.dp)) }
+        DropdownMenu(open, { open = false }, containerColor = C.surface, shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, C.line)) {
+            Text("Timer font", style = T.label, color = C.textMid, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DigitStyles.forEach { (key, name) -> FontChoice(name, key, f.digits == key) { f.changeDigits(key); open = false } }
+            }
         }
     }
 }
@@ -279,9 +304,9 @@ private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit) {
 
 /** 2h 05m: the numbers in the number font, h and m in the text font. */
 @Composable
-private fun HoursValue(ms: Long, style: androidx.compose.ui.text.TextStyle, color: Color) {
+private fun HoursValue(ms: Long, style: androidx.compose.ui.text.TextStyle, color: Color, digits: String) {
     val m = (ms / 60_000).toInt()
-    val unit = T.text.copy(fontSize = style.fontSize * 0.5f / T.digitScale)
+    val unit = T.text.copy(fontSize = style.fontSize * 0.5f / T.digitScale(digits))
     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = hoursText(ms) }) {
         if (m >= 60) {
             Digits("${m / 60}", style, color)
@@ -303,14 +328,14 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text("TODAY", style = statusStyle, color = C.textMid)
+                    Text("TODAY", style = statusStyle("clean"), color = C.textMid)
                     Spacer(Modifier.height(6.dp))
-                    HoursValue(today.sumOf { it.ms }, T.numL, C.textHi)
+                    HoursValue(today.sumOf { it.ms }, T.numL, C.textHi, "clean")
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("7 DAYS", style = statusStyle, color = C.textMid)
+                    Text("7 DAYS", style = statusStyle("clean"), color = C.textMid)
                     Spacer(Modifier.height(6.dp))
-                    HoursValue(week.sumOf { it.ms }, T.num, C.textHi)
+                    HoursValue(week.sumOf { it.ms }, T.num, C.textHi, "clean")
                     val money = f.earned(week)
                     if (money > 0) Text(moneyText(money, f.currency), style = T.text.copy(fontFeatureSettings = "tnum"), color = C.accent2)
                 }
@@ -330,7 +355,7 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
                 }
             }
             if (f.sessions.isNotEmpty()) {
-                Text("LATEST", style = statusStyle, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+                Text("LATEST", style = statusStyle("clean"), color = C.textMid, modifier = Modifier.padding(top = 4.dp))
                 val t = DateTimeFormatter.ofPattern("EEE HH:mm")
                 f.sessions.take(4).forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -481,7 +506,7 @@ fun FocusChip(f: Focus, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         val block = f.blockMin * 60_000L
         val e = f.elapsed(now)
-        Digits(timerText(if (block > 0) block - e else e), T.num.copy(fontSize = T.num.fontSize * 0.85f), C.textHi)
+        Text(timerText(if (block > 0) block - e else e), style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textHi, maxLines = 1)
     }
 }
 
@@ -514,7 +539,7 @@ fun FocusMode(f: Focus, safe: SafeEdges) {
                 style = T.title.copy(fontWeight = FontWeight.Normal), color = Color.White.copy(alpha = 0.6f), maxLines = 1,
             )
             val text = if (f.finished != null) timerText(f.finished!!.ms) else timerText(shown)
-            Digits(text, T.display(if (text.length > 5) 150f else 200f, FontWeight.Light), if (f.paused) C.warm else Color.White, ghost = 0.06f,
+            Digits(text, T.display(if (text.length > 5) 150f else 200f, f.digits, FontWeight.Light), if (f.paused) C.warm else Color.White, ghost = 0.06f,
                 modifier = Modifier.padding(vertical = 12.dp))
             if (f.running && block > 0) {
                 SegmentBar((elapsed / block.toFloat()).coerceIn(0f, 1f), if (f.paused) C.warm else C.accent,
