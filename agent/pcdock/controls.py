@@ -2,7 +2,6 @@
 import ctypes
 import json
 import os
-import shutil
 import subprocess
 import threading
 
@@ -124,32 +123,3 @@ def end_process(pid: int) -> str:
     return f"Ended {name}"
 
 
-# ---------- docker ----------
-
-def _docker(*args, timeout=20):
-    exe = shutil.which("docker")
-    if not exe:
-        raise RuntimeError("Docker isn't installed")
-    r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW)
-    if r.returncode != 0:
-        err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "Docker command failed"
-        if "pipe" in err.lower() or "daemon" in err.lower():
-            err = "Docker Desktop isn't running"
-        raise RuntimeError(err)
-    return r.stdout
-
-
-def docker_list() -> dict:
-    items = []
-    for line in _docker("ps", "-a", "--format", "{{json .}}").splitlines():
-        c = json.loads(line)
-        items.append({"id": c["ID"], "name": c["Names"], "image": c["Image"],
-                      "state": c["State"], "status": c["Status"]})
-    return {"type": "docker", "items": items}
-
-
-def docker_action(action: str, cid: str) -> str:
-    if action not in ("start", "stop", "restart"):
-        raise ValueError("Unknown Docker action")
-    _docker(action, cid, timeout=60)
-    return {"start": "Started", "stop": "Stopped", "restart": "Restarted"}[action]

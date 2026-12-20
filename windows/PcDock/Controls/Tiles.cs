@@ -22,19 +22,20 @@ public static class Tiles
         ("apps", "Apps", "Your first app keys"),
         ("actions", "Buttons", "Lock, media, sleep…"),
         ("media", "Now playing", "What this PC is playing, with controls"),
+        ("assistant", "Assistant", "Talk to your PC: open apps, mute, ask how hot it is"),
     };
 
     public static readonly List<(string Id, int W, int H)> Default = new()
     {
-        ("hero", 2, 2), ("gpu", 1, 1), ("memory", 1, 1), ("disk", 1, 1),
-        ("network", 1, 1), ("battery", 1, 1), ("pc", 1, 1), ("apps", 5, 1),
+        ("cpu", 1, 1), ("gpu", 1, 1), ("memory", 1, 1), ("disk", 1, 1), ("network", 1, 1), ("battery", 1, 1),
+        ("media", 2, 2), ("assistant", 3, 2), ("actions", 1, 2), ("apps", 6, 1),
     };
 
     public static string Name(string id) => All.FirstOrDefault(t => t.Id == id).Name ?? id;
-    public static int MinWidth(string id) => id is "apps" or "actions" or "media" ? 2 : 1;
+    public static int MinWidth(string id) => id is "apps" or "media" or "assistant" ? 2 : 1;
 
-    public static int Cols(AgentLink l) => Math.Clamp((int)l.Num("layout", "gridCols", 5), 4, 6);
-    public static int Rows(AgentLink l) => Math.Clamp((int)l.Num("layout", "gridRows", 3), 2, 4);
+    public static int Cols(AgentLink l) => Math.Clamp((int)l.Num("layout", "gridCols", 6), 4, 6);
+    public static int Rows(AgentLink l) => Math.Clamp((int)l.Num("layout", "gridRows", 4), 2, 4);
 
     public static List<(string Id, int W, int H)> Read(AgentLink l)
     {

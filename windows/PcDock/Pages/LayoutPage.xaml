@@ -121,11 +121,8 @@
                         <tk:SettingsCard Header="Clipboard" Description="Copy between phone and PC, send files">
                             <ToggleSwitch x:Name="PageClipboard" Toggled="OnPages" />
                         </tk:SettingsCard>
-                        <tk:SettingsCard Header="Processes" Description="Busiest apps, with End task">
+                        <tk:SettingsCard Header="Processes" Description="Busiest apps, with End task (in More)">
                             <ToggleSwitch x:Name="PageProcesses" Toggled="OnPages" />
-                        </tk:SettingsCard>
-                        <tk:SettingsCard Header="Docker" Description="Start, stop and restart containers">
-                            <ToggleSwitch x:Name="PageDocker" Toggled="OnPages" />
                         </tk:SettingsCard>
                     </tk:SettingsExpander.Items>
                 </tk:SettingsExpander>

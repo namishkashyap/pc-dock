@@ -15,6 +15,8 @@ Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":
 Files: client -> file_begin{name,size} -> {"type":"file_ready","id"}, file_chunk{id,data(base64)}, file_end{id}
 Now Playing: agent -> {"type":"media",...} and {"type":"media_art",...}; client -> media_toggle, media_next, media_prev,
   media_seek{pos}, media_skip{by}, media_select{id} (see media.py)
+Assistant: client -> assistant{text, rid}; agent -> {"type":"assistant","rid","heard","say","steps","undo"} (assistant.py).
+  key_<name> presses one of the launcher's shortcut keys (key_screenshot, key_snip...).
 Remote screen: a second connection with role "screen" (see screen.py for its messages).
 Admin (the Windows app, from this PC only) can also: set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code,
 and receives {"type":"clients","items":[...]} when phones come and go.
@@ -36,6 +38,7 @@ from websockets.exceptions import ConnectionClosed
 from . import config as config_store
 from . import apps as launcher
 from . import clipboard, controls, dockconfig, media, pcinfo, screen
+from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
 VERSION = "0.5.0-dev"
@@ -73,6 +76,9 @@ class Agent:
         self.screen_encoder = None  # the first encoder that worked on this PC
         self.viewers = {}           # ws -> ip, phones watching the screen
         self.media = None           # media.MediaWatcher, started in main()
+        self.last_stats = None      # the latest stats and process list, for the assistant's answers
+        self.last_procs = None
+        self.assistant = Assistant(self)
 
     def start_media(self, loop):
         send = lambda m: loop.call_soon_threadsafe(self._send_all, json.dumps(m), "dock")
@@ -142,7 +148,8 @@ class Agent:
         self._send_all(self.dock_msg())
 
     def _stats_text(self) -> str:
-        return json.dumps(self.stats.snapshot(self.audio.state()))
+        self.last_stats = self.stats.snapshot(self.audio.state())
+        return json.dumps(self.last_stats)
 
     # ---------- commands ----------
 
@@ -258,14 +265,15 @@ class Agent:
             return "Shown on the PC"
         if action == "end_process":
             return controls.end_process(int(args["pid"]))
-        if action == "docker_list":
-            return await blocking(controls.docker_list)
-        if action in ("docker_start", "docker_stop", "docker_restart"):
-            return await blocking(controls.docker_action, action.split("_")[1], str(args["id"]))
         if action.startswith("media_"):
             if not self.media:
                 raise RuntimeError("Now Playing isn't running")
             return await blocking(self.media.command, action, args)
+        if action == "assistant":
+            return await self.assistant.respond(client, str(args.get("text", "")), args.get("rid"))
+        if action.startswith("key_") and action[4:] in launcher.KEYS:
+            launcher.send_keys(launcher.KEYS[action[4:]][1])
+            return {"screenshot": "Screenshot saved to Pictures"}.get(action[4:], launcher.KEYS[action[4:]][0])
         if action == "ping":
             return None
         if action == "open_url":
@@ -398,7 +406,7 @@ class Agent:
                 reply = {"type": "result", "id": msg.get("id"), "action": action}
                 try:
                     out = await self.run_cmd(client, action, msg.get("args") or {})
-                    if isinstance(out, dict):  # a data reply (docker list, presets, icons...)
+                    if isinstance(out, dict):  # a data reply (presets, icons...)
                         await ws.send(json.dumps(out))
                         out = None
                     reply.update(ok=True, message=out)
@@ -563,6 +571,7 @@ class Agent:
             if now - last_procs >= 3:
                 last_procs = now
                 procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
+                self.last_procs = procs
                 self._send_all(json.dumps(procs))
                 self.audio.reset()  # pick up a changed default output device
             if now - last_accent >= 5:

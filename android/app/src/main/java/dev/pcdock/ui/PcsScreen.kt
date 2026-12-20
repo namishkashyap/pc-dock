@@ -1,6 +1,8 @@
 package dev.pcdock.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +92,8 @@ fun PcsScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
+            // Scrolls when More's section chips leave less height than the details need.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             pc.model?.let { Info("Model", it) }
             Info("Windows", pc.os)
             Info("Processor", pc.cpu.replace("(R)", "").replace("(TM)", "").replace(" CPU", "") + " · ${pc.cores} threads")
@@ -99,6 +103,7 @@ fun PcsScreen(
             s?.uptime?.let { Info("Up for", uptime(it)) }
             Info("Address", if (usb) "USB cable" else host)
             Info("Agent", "Version ${pc.version}")
+            }
         }
         Card(Modifier.weight(0.5f).fillMaxHeight(), padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {

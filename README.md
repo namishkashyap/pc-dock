@@ -4,7 +4,7 @@ Turn an Android phone into a live dock for your Windows PC. Stand the phone next
 temperature, load, memory, disk, network and battery at a glance. Open any app on the PC with one tap, like a
 Stream Deck with the apps' real icons. Copy text between phone and PC, send files from the phone, see the
 other PCs on your network and wake them. And tap to lock, sleep, change the volume, control music, dim the
-screen, end processes or start and stop Docker containers.
+screen or end processes.
 
 - **Windows app** (WinUI 3, Fluent 2) to set everything up and style the dock: theme, colours, background,
   corners, type, the menu style, your apps, pages and screen behaviour. Arrange the phone's Home by dragging its
@@ -73,15 +73,15 @@ Every change is saved and reaches the phone at once. There is no Save button.
 
 | Screen | Shows | Controls |
 |---|---|---|
-| Home | Tiles you arrange yourself: a big reading with a 90-second graph, readings, this PC, a clock, your first apps or buttons, now playing | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
+| Home | Tiles you arrange yourself (6 × 4 grid): a slim row of readings, now playing, the assistant, quick keys, your first apps; also a big reading with a 90-second graph, this PC, a clock | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
+| Assistant | Tap the string orb (top bar or Home) and talk, or type: "mute for an hour", "open VS Code and Chrome", "what's using the CPU?", "how hot is the GPU?", "set volume to 30", "take a screenshot", "play lo-fi", "lock the PC" | Says the answer aloud (turn it off in the overlay); Undo for volume, brightness, mute and restart. Runs offline on the PC: no account, no cloud, no API key |
 | Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Screen (test build) | A PC monitor, live (about 50 ms behind, ~50 fps on Wi-Fi) | Tap or trackpad mouse, scroll, pinch to zoom, typing, shortcut keys; needs ffmpeg 7.1+ on the PC. See [docs/SCREEN-TEST.md](docs/SCREEN-TEST.md) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
-| Processes | Busiest processes | End task (hold to confirm) |
-| Docker | Containers and their state | Start, stop, restart |
+| More › Processes | Busiest processes | End task (hold to confirm) |
 | Phone's media controls | The PC's track in the notification shade and on the lock screen, with art | Play, pause, skip and seek from there or with headphone buttons |
-| PCs | This PC's model, Windows version, processor, graphics, memory, address, latency; other PCs on the network | Switch PC, pair a new one, Wake-on-LAN |
+| More › PCs | This PC's model, Windows version, processor, graphics, memory, address, latency; other PCs on the network | Switch PC, pair a new one, Wake-on-LAN |
 
 **Send to PC from any app:** share a file, photo or link to **PC Dock** in Android's share sheet. Files land in
 `Downloads\PC Dock` on the PC; links open in the PC's browser.
@@ -122,7 +122,8 @@ The apps and the agent speak JSON over a WebSocket on port 8765; see the top of
 [agent/pcdock/server.py](agent/pcdock/server.py). Discovery is a UDP broadcast of `PCDOCK_DISCOVER` on
 port 8766. The dock's look and layout travel as `{"type":"dock","config":{...}}`, defined in
 [agent/pcdock/dockconfig.py](agent/pcdock/dockconfig.py). Anything that speaks this protocol can be a client
-(a tablet, an e-ink display, a web page).
+(a tablet, an e-ink display, a web page). The assistant is the `assistant` action (`{"text": "..."}`); its
+commands are matched by [agent/pcdock/assistant.py](agent/pcdock/assistant.py), so adding one is a few lines of Python.
 
 ## Roadmap
 

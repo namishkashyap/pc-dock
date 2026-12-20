@@ -223,9 +223,9 @@ fun ActionTile(
             Text(label, style = T.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
-        Row(base.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(base.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(8.dp))
             Text(label, style = T.text, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

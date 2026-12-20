@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeDown
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Bedtime
@@ -97,14 +98,14 @@ typealias Send = (String, Map<String, Any>) -> Unit
 val TileNames = mapOf(
     "hero" to "Big reading", "cpu" to "CPU", "gpu" to "GPU", "memory" to "Memory", "disk" to "Disk",
     "network" to "Network", "battery" to "Battery", "volume" to "Volume", "uptime" to "Up time", "pc" to "This PC",
-    "clock" to "Clock", "apps" to "App keys", "actions" to "Quick actions", "media" to "Now playing",
+    "clock" to "Clock", "apps" to "App keys", "actions" to "Quick actions", "media" to "Now playing", "assistant" to "Assistant",
 )
 private val TileHints = mapOf(
     "hero" to "The reading you chose on the PC, with its graph", "cpu" to "Load and temperature", "gpu" to "Temperature and load",
     "memory" to "In use, with a bar", "disk" to "Space used on the system drive", "network" to "Download and upload speed",
     "battery" to "Charge and power", "volume" to "Tap to mute", "uptime" to "Time since the last restart",
     "pc" to "Name and connection", "clock" to "Time and date", "apps" to "Your first app keys", "actions" to "Lock, mute, play…",
-    "media" to "What your PC is playing, with controls",
+    "media" to "What your PC is playing, with controls", "assistant" to "Talk to your PC: open apps, mute, ask how hot it is",
 )
 
 /** Home's edit mode, shared with the top bar (which turns into the edit bar while you arrange tiles). */
@@ -130,6 +131,7 @@ fun HomeScreen(
     latency: Int? = null,
     media: dev.pcdock.data.MediaState = dev.pcdock.data.MediaState(false),
     mediaArt: ImageBitmap? = null,
+    ask: (String?) -> Unit = {},
 ) {
     val layout = Dock.config.layout
     val editing = HomeEdit.editing
@@ -150,10 +152,10 @@ fun HomeScreen(
             onCommit = save,
             modifier = Modifier.fillMaxSize().padding(bottom = if (editing && !inTabs) 72.dp else 0.dp),
             resize = { t, w, h -> t.copy(w = w, h = h) },
-            minWidth = { if (it.id == "apps" || it.id == "actions" || it.id == "media") 2 else 1 },
+            minWidth = { if (it.id == "apps" || it.id == "media" || it.id == "assistant") 2 else 1 },
         ) { t, w, h, lifted ->
             Box(Modifier.fillMaxSize()) {
-                TileBody(t, w, h, pc, s, stale, history, send, open, apps, icons, latency, editing, media, mediaArt)
+                TileBody(t, w, h, pc, s, stale, history, send, open, apps, icons, latency, editing, media, mediaArt, ask)
                 if (editing) EditMarks(lifted) { save(layout.tiles.filter { it.id != t.id }) }
             }
         }
@@ -165,8 +167,8 @@ fun HomeScreen(
 }
 
 private fun defaultWidth(id: String) = when (id) {
-    "apps", "actions" -> 3
-    "hero", "clock", "media" -> 2
+    "apps", "assistant" -> 3
+    "hero", "clock", "media", "actions" -> 2
     else -> 1
 }
 
@@ -235,7 +237,7 @@ private fun AddTileSheet(tiles: List<Tile>, cols: Int, rows: Int, add: (String) 
 private fun TileBody(
     t: Tile, w: Int, h: Int, pc: Welcome, s: Stats?, stale: Boolean, history: Map<String, List<Float>>,
     send: Send, open: (String) -> Unit, apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, latency: Int?, editing: Boolean,
-    media: dev.pcdock.data.MediaState, mediaArt: ImageBitmap?,
+    media: dev.pcdock.data.MediaState, mediaArt: ImageBitmap?, ask: (String?) -> Unit,
 ) {
     fun tap(f: (() -> Unit)?): (() -> Unit)? = if (editing) null else f
     when (t.id) {
@@ -244,7 +246,8 @@ private fun TileBody(
         "clock" -> ClockTile(w, h)
         "media" -> NowPlayingCard(media, mediaArt, send, Modifier.fillMaxSize(), cells = h, editing = editing)
         "apps" -> AppKeys(apps, icons, send, open, h, editing)
-        "actions" -> ActionKeys(s, send, h, editing)
+        "actions" -> ActionKeys(s, send, w, h, editing)
+        "assistant" -> AssistantTile(w, h, editing, ask)
         else -> {
             if (s == null) Card(Modifier.fillMaxSize()) { Text(TileNames[t.id] ?: "", style = T.label, color = C.textMid); Text("…", style = T.numM, color = C.textLow) }
             else readout(t.id, s, stale, send, open)?.let { ReadoutTile(it, w, h, history, tap(it.onClick)) }
@@ -491,6 +494,48 @@ private fun readout(id: String, s: Stats, stale: Boolean, send: Send, open: (Str
 
 @Composable
 private fun ReadoutTile(r: Readout, w: Int, h: Int, history: Map<String, List<Float>>, onClick: (() -> Unit)?) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A short tile (the deck's row of readings) gets the slim chip: label, number, a thin bar.
+        if (maxHeight < 100.dp) CompactReadout(r, history, onClick, wide = maxWidth >= 150.dp)
+        else FullReadout(r, w, h, history, onClick)
+    }
+}
+
+@Composable
+private fun CompactReadout(r: Readout, history: Map<String, List<Float>>, onClick: (() -> Unit)?, wide: Boolean) {
+    Card(Modifier.fillMaxSize(), onClick = onClick, padding = 10.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(r.label, style = T.label, color = C.textMid, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+            if (r.word.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Chip(r.word, wordColor(r.word)) }
+        }
+        if (r.lines.isNotEmpty()) {
+            Spacer(Modifier.weight(1f))
+            r.lines.forEachIndexed { i, (icon, text) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = if (i == 0) C.accent else C.accent2, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(text, style = T.section.copy(fontFeatureSettings = "tnum"), color = r.color, maxLines = 1)
+                }
+            }
+            return@Card
+        }
+        val graph = r.historyKey?.let { history[it] }
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(r.value, style = T.num, color = r.color, maxLines = 1)
+            val tail = if (r.detail.startsWith("of ")) " / " + r.detail.removePrefix("of ") else if (r.unit.isNotEmpty()) " ${r.unit}" else ""
+            if (tail.isNotEmpty()) Text(tail, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp).weight(1f, fill = false))
+            if (wide && graph != null && r.label == "CPU") {
+                Spacer(Modifier.width(8.dp))
+                Sparkline(graph.takeLast(30), Modifier.weight(1f).height(22.dp), color = r.barColor, capacity = 30, fixedRange = r.range)
+            }
+        }
+        if (r.fraction != null) Meter(r.fraction, color = r.barColor)
+    }
+}
+
+@Composable
+private fun FullReadout(r: Readout, w: Int, h: Int, history: Map<String, List<Float>>, onClick: (() -> Unit)?) {
     val roomy = w >= 2 || h >= 2
     Card(Modifier.fillMaxSize(), onClick = onClick, padding = if (S.compact) 12.dp else 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -563,20 +608,23 @@ fun quickAction(id: String, s: Stats?): QuickAction? = when (id) {
     "vol_up" -> QuickAction(Icons.AutoMirrored.Outlined.VolumeUp, "Volume up", "vol_up")
     "screen_off" -> QuickAction(Icons.Outlined.DesktopAccessDisabled, "Screen off", "screen_off")
     "sleep" -> QuickAction(Icons.Outlined.Bedtime, "Sleep", "sleep")
+    "screenshot" -> QuickAction(Icons.Outlined.Screenshot, "Screenshot", "key_screenshot")
     else -> null
 }
 
 @Composable
-private fun ActionKeys(s: Stats?, send: Send, rows: Int, editing: Boolean) {
+private fun ActionKeys(s: Stats?, send: Send, cols: Int, rows: Int, editing: Boolean) {
     val actions = Dock.config.layout.quickActions.mapNotNull { quickAction(it, s) }
     if (actions.isEmpty()) { Card(Modifier.fillMaxSize()) { Text("Choose quick actions in the Windows app.", style = T.text, color = C.textMid) }; return }
-    val perRow = ((actions.size + rows - 1) / rows).coerceAtLeast(1)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+    // One column wide: a list of keys, icon beside the label (the deck's "Quick" tile).
+    val list = cols == 1
+    val perRow = if (list) 1 else ((actions.size + rows - 1) / rows).coerceAtLeast(1)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (list) 8.dp else S.gap)) {
         actions.chunked(perRow).forEach { row ->
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
                 row.forEach { a ->
                     ActionTile(a.icon, a.label, { if (!editing) send(a.action, emptyMap()) }, Modifier.weight(1f).fillMaxHeight(),
-                        toggled = a.toggled, stacked = true)
+                        toggled = a.toggled, stacked = !list)
                 }
                 repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }

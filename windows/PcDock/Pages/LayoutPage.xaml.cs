@@ -13,6 +13,7 @@ public sealed partial class LayoutPage : Page
     {
         ("lock", "Lock"), ("toggle_mute", "Mute"), ("play_pause", "Play / pause"), ("prev", "Previous track"),
         ("next", "Next track"), ("vol_down", "Volume down"), ("vol_up", "Volume up"), ("screen_off", "Screen off"), ("sleep", "Sleep"),
+        ("screenshot", "Screenshot"),
     }, 6);
     bool _loading;
 
@@ -63,7 +64,6 @@ public sealed partial class LayoutPage : Page
         PageControls.IsOn = pages.Contains("controls");
         PageClipboard.IsOn = pages.Contains("clipboard");
         PageProcesses.IsOn = pages.Contains("processes");
-        PageDocker.IsOn = pages.Contains("docker");
         Select(RailBox, _link.Str("layout", "railSide", "left"));
         ClockToggle.IsOn = _link.Bool("layout", "showClock", true);
         Select(DensityBox, _link.Str("layout", "density", "comfortable"));
@@ -160,7 +160,7 @@ public sealed partial class LayoutPage : Page
 
     void OnReset(object sender, RoutedEventArgs e)
     {
-        _link.Patch(new JsonObject { ["layout"] = new JsonObject { ["gridCols"] = 5, ["gridRows"] = 3 } });
+        _link.Patch(new JsonObject { ["layout"] = new JsonObject { ["gridCols"] = 6, ["gridRows"] = 4 } });
         Tiles.Save(_link, Tiles.Default);
         _tile = null;
     }
@@ -207,7 +207,6 @@ public sealed partial class LayoutPage : Page
         if (PageControls.IsOn) pages.Add(JsonValue.Create("controls"));
         if (PageClipboard.IsOn) pages.Add(JsonValue.Create("clipboard"));
         if (PageProcesses.IsOn) pages.Add(JsonValue.Create("processes"));
-        if (PageDocker.IsOn) pages.Add(JsonValue.Create("docker"));
         _link.Set("layout", "pages", pages);
     }
 }

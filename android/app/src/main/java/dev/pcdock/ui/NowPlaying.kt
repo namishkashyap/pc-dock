@@ -94,7 +94,42 @@ fun NowPlayingCard(m: MediaState, art: ImageBitmap?, send: Send, modifier: Modif
     }
     val act: (String, Map<String, Any>) -> Unit = { a, args -> if (!editing) send(a, args) }
     if (cells <= 1) { NowPlayingStrip(m, art, act, modifier); return }
-    val dense = cells == 2 // a 2-cell Home tile: smaller art, times beside the scrubber, smaller buttons
+    if (cells == 2) {
+        // The deck's Home rows are short: below ~190 dp, art beside the title and buttons, the scrubber under them.
+        BoxWithConstraints(modifier) {
+            if (maxHeight < 190.dp) NowPlayingSquat(m, art, act, maxHeight)
+            else NowPlayingFull(m, art, act, Modifier.fillMaxSize(), dense = true)
+        }
+        return
+    }
+    NowPlayingFull(m, art, act, modifier, dense = false)
+}
+
+@Composable
+private fun NowPlayingSquat(m: MediaState, art: ImageBitmap?, act: (String, Map<String, Any>) -> Unit, height: Dp) {
+    Card(Modifier.fillMaxSize(), padding = 10.dp) {
+        val artSize = (height - 20.dp - 52.dp).coerceIn(48.dp, 120.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ArtBox(art, artSize)
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text(m.title.ifBlank { m.app }, style = T.section, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = listOf(m.artist, m.app).filter { it.isNotBlank() }.joinToString(" · ")
+                Text(sub, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Transport(if (m.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (m.playing) "Pause" else "Play",
+                        m.canPlayPause, primary = true, size = 44.dp) { act("media_toggle", emptyMap()) }
+                    Transport(Icons.Outlined.SkipNext, "Next", m.canNext, size = 44.dp) { act("media_next", emptyMap()) }
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Scrubber(m, act, inline = true)
+    }
+}
+
+@Composable
+private fun NowPlayingFull(m: MediaState, art: ImageBitmap?, act: (String, Map<String, Any>) -> Unit, modifier: Modifier, dense: Boolean) {
     Card(modifier, padding = if (dense) 12.dp else 14.dp) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val artSize = if (dense) 64.dp else (maxWidth * 0.28f).coerceIn(72.dp, 132.dp)

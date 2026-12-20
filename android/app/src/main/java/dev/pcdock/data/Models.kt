@@ -114,8 +114,6 @@ data class Stats(
 
 data class Proc(val pid: Int, val name: String, val cpu: Double, val mem: Double)
 
-data class Container(val id: String, val name: String, val image: String, val state: String, val status: String)
-
 internal fun JSONObject.dbl(k: String): Double? =
     if (!has(k) || isNull(k)) null else optDouble(k).takeUnless { it.isNaN() }
 
@@ -188,4 +186,36 @@ internal fun parseMedia(j: JSONObject): MediaState {
         art = if (j.isNull("art")) null else j.optString("art").ifBlank { null },
         sessions = List(a.length()) { val o = a.getJSONObject(it); MediaApp(o.optString("id"), o.optString("app"), o.optBoolean("current")) },
     )
+}
+
+// ---------- assistant ----------
+
+enum class AsstPhase { Idle, Listening, Thinking, Answered, Error }
+
+data class AsstStep(val ok: Boolean, val text: String)
+data class AsstCmd(val action: String, val args: Map<String, Any>)
+
+data class AssistantUi(
+    val open: Boolean = false,
+    val phase: AsstPhase = AsstPhase.Idle,
+    /** What was heard so far (live while listening), or what was typed. */
+    val heard: String = "",
+    val say: String = "",
+    val steps: List<AsstStep> = emptyList(),
+    val undo: List<AsstCmd> = emptyList(),
+    val error: String? = null,
+    val speaking: Boolean = false,
+)
+
+internal fun parseAssistant(j: JSONObject, before: AssistantUi): AssistantUi {
+    val steps = j.optJSONArray("steps")?.let { a -> List(a.length()) { a.getJSONObject(it).let { s -> AsstStep(s.optBoolean("ok"), s.optString("text")) } } }
+    val undo = j.optJSONArray("undo")?.let { a ->
+        List(a.length()) {
+            val o = a.getJSONObject(it)
+            val args = o.optJSONObject("args")
+            AsstCmd(o.optString("action"), args?.keys()?.asSequence()?.associateWith { k -> args.get(k) } ?: emptyMap())
+        }
+    }
+    return before.copy(phase = AsstPhase.Answered, heard = j.optString("heard", before.heard), say = j.optString("say"),
+        steps = steps.orEmpty(), undo = undo.orEmpty(), error = null)
 }

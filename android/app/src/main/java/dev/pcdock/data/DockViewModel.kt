@@ -51,7 +51,6 @@ sealed interface Conn {
 data class Notice(val id: Long, val text: String, val ok: Boolean, val undoAction: String? = null, val undoLabel: String? = null)
 data class Found(val name: String, val host: String, val port: Int)
 data class Transfer(val name: String, val sent: Long, val total: Long, val index: Int, val count: Int)
-data class DockerState(val loading: Boolean = false, val items: List<Container> = emptyList(), val error: String? = null, val loaded: Boolean = false)
 
 private const val HISTORY = 90
 private const val DISCOVERY_PORT = 8766
@@ -77,7 +76,6 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     /** Last 90 samples of each metric a hero can show: cpu_temp, cpu_load, gpu_temp, gpu_load, memory. */
     val history = MutableStateFlow<Map<String, List<Float>>>(emptyMap())
     val procs = MutableStateFlow<List<Proc>>(emptyList())
-    val docker = MutableStateFlow(DockerState())
     val notice = MutableStateFlow<Notice?>(null)
     val found = MutableStateFlow<List<Found>>(emptyList())
     val searching = MutableStateFlow(false)
@@ -94,11 +92,25 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val mediaArt = MutableStateFlow<Pair<String, android.graphics.Bitmap>?>(null)
     private val pcMedia by lazy { PcMediaSession(getApplication()) { a, args -> send(a, args) } }
 
+    /** The assistant: its overlay state, the mic level (drives the orb) and whether answers are spoken. */
+    val assistant = MutableStateFlow(AssistantUi())
+    val voiceLevel = MutableStateFlow(0f)
+    val speakReplies = MutableStateFlow(true)
+    private var asstTimeout: Job? = null
+    private val voice by lazy {
+        Voice(getApplication(),
+            onPartial = { t -> assistant.update { it.copy(heard = t) } },
+            onLevel = { voiceLevel.value = it },
+            onFinal = { t -> ask(t) },
+            onError = { e -> assistant.update { if (it.phase == AsstPhase.Listening) it.copy(phase = AsstPhase.Error, error = e) else it } },
+            onSpeaking = { on -> assistant.update { it.copy(speaking = on) } })
+    }
+
     private val waiters = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
     private val iconRequests = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
     private val iconDir by lazy { File(app.filesDir, "icons").apply { mkdirs() } }
-    private val quiet = setOf("media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
+    private val quiet = setOf("assistant", "media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
         "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles")
 
     val savedHost: String get() = prefs.getString("host", "") ?: ""
@@ -107,6 +119,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         savedPcs.value = loadPcs()
+        speakReplies.value = prefs.getBoolean("asst_speak", true)
         // Use the last look the PC sent, so the dock looks right even before it reconnects.
         prefs.getString("dock", null)?.let { saved -> runCatching { Dock.config = parseDock(JSONObject(saved)) } }
         if (savedHost.isNotBlank() && savedCode.isNotBlank()) {
@@ -242,13 +255,6 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                     Proc(p.optInt("pid"), p.optString("name"), p.optDouble("cpu", 0.0), p.optDouble("mem", 0.0))
                 }
             }
-            "docker" -> {
-                val a = j.optJSONArray("items") ?: return
-                docker.value = DockerState(loaded = true, items = List(a.length()) {
-                    val c = a.getJSONObject(it)
-                    Container(c.optString("id"), c.optString("name"), c.optString("image"), c.optString("state"), c.optString("status"))
-                })
-            }
             "launcher" -> {
                 val a = j.optJSONArray("items") ?: return
                 val items = List(a.length()) {
@@ -293,6 +299,12 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 if (m.art == j.optString("key")) viewModelScope.launch(Dispatchers.Main) { pcMedia.update(m, bmp) }
             }
             "file_ready" -> fileReady?.complete(j)
+            "assistant" -> {
+                asstTimeout?.cancel()
+                val ui = parseAssistant(j, assistant.value)
+                assistant.value = ui
+                if (speakReplies.value && ui.open) viewModelScope.launch(Dispatchers.Main) { voice.speak(ui.say) }
+            }
             "result" -> onResult(j)
         }
     }
@@ -486,16 +498,17 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         busy.update { it - action }
         waiters.remove(id)?.let { it.complete(j); return }
         if (action == "get_icon" && !j.optBoolean("ok")) return
+        if (action == "assistant") {
+            if (!j.optBoolean("ok")) {
+                asstTimeout?.cancel()
+                assistant.update { it.copy(phase = AsstPhase.Error, error = j.optString("message").ifBlank { "That didn't work" }) }
+            }
+            return
+        }
         if (action in quiet && j.optBoolean("ok")) return
         val ok = j.optBoolean("ok")
         val message = if (j.isNull("message")) null else j.optString("message")
         when {
-            action == "docker_list" && !ok -> docker.value = DockerState(loaded = true, error = message)
-            action == "docker_list" -> Unit
-            action.startsWith("docker_") -> {
-                say(message ?: "Done", ok)
-                send("docker_list")
-            }
             !ok -> say(message ?: "That didn't work", false)
             action == "shutdown" || action == "restart" ->
                 say(message ?: "", true, undoAction = "cancel_shutdown", undoLabel = "Cancel")
@@ -513,7 +526,6 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         val id = nextId.getAndIncrement()
         pending[id] = action
         busy.update { it + action }
-        if (action == "docker_list") docker.update { it.copy(loading = true) }
         val a = JSONObject()
         args.forEach { (k, v) -> a.put(k, v) }
         socket.send(JSONObject().put("type", "cmd").put("id", id).put("action", action).put("args", a).toString())
@@ -581,7 +593,79 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         InetAddress.getByAddress(ByteArray(4) { i -> (b shr (i * 8) and 0xFF).toByte() })
     }.getOrNull()
 
+    // ---------- assistant ----------
+
+    /** Open the assistant; listen straight away when asked to (the orb), or wait for a tap on the mic. */
+    fun openAssistant(listen: Boolean) {
+        assistant.update { if (it.phase == AsstPhase.Thinking) it.copy(open = true) else AssistantUi(open = true) }
+        if (listen) listen()
+    }
+
+    fun closeAssistant() {
+        asstTimeout?.cancel()
+        voice.cancel()
+        voice.stopSpeaking()
+        assistant.value = AssistantUi()
+    }
+
+    fun listen() {
+        if (!voice.canListen) {
+            assistant.update { it.copy(open = true, phase = AsstPhase.Error, error = "This phone has no speech recognition; type instead.") }
+            return
+        }
+        assistant.update { it.copy(open = true, phase = AsstPhase.Listening, heard = "", say = "", steps = emptyList(), undo = emptyList(), error = null) }
+        voice.listen()
+    }
+
+    fun stopListening() = voice.stop()
+
+    fun micDenied() = assistant.update {
+        it.copy(open = true, phase = AsstPhase.Error, error = "Allow the microphone to talk to me; you can still type.")
+    }
+
+    /** Send what was said or typed to the PC's assistant. */
+    fun ask(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        voice.cancel()
+        if (conn.value !is Conn.Live) {
+            assistant.update { it.copy(open = true, phase = AsstPhase.Error, heard = t, error = "Not connected to your PC.") }
+            return
+        }
+        assistant.update { it.copy(open = true, phase = AsstPhase.Thinking, heard = t, say = "", steps = emptyList(), undo = emptyList(), error = null) }
+        send("assistant", mapOf("text" to t))
+        asstTimeout?.cancel()
+        asstTimeout = viewModelScope.launch {
+            delay(15_000)
+            assistant.update { if (it.phase == AsstPhase.Thinking) it.copy(phase = AsstPhase.Error, error = "The PC didn't answer.") else it }
+        }
+    }
+
+    fun undoAssistant() {
+        val cmds = assistant.value.undo
+        cmds.forEach { send(it.action, it.args) }
+        // Say what came back, not a list of what happened before.
+        val what = it@{ c: AsstCmd ->
+            when (c.action) {
+                "volume" -> "Volume back to ${(c.args["level"] as? Number)?.toInt() ?: "where it was"}%"
+                "brightness" -> "Brightness back to ${(c.args["level"] as? Number)?.toInt() ?: "where it was"}%"
+                "cancel_shutdown" -> "Restart cancelled"
+                "toggle_mute" -> "Mute undone"
+                else -> "Undone"
+            }
+        }
+        val steps = cmds.map { AsstStep(true, what(it)) }.distinct()
+        assistant.update { it.copy(undo = emptyList(), steps = steps, say = steps.firstOrNull()?.text?.plus(".") ?: "Undone.") }
+    }
+
+    fun setSpeakReplies(on: Boolean) {
+        speakReplies.value = on
+        prefs.edit().putBoolean("asst_speak", on).apply()
+        if (!on) voice.stopSpeaking()
+    }
+
     override fun onCleared() {
+        runCatching { voice.release() }
         runCatching { pcMedia.release() }
         wantConnected = false
         ws?.close(1000, null)

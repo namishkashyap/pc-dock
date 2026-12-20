@@ -303,9 +303,9 @@ public sealed class PhonePreview : UserControl
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var pages = _link.List("layout", "pages");
         var labels = new List<string> { "Home" };
-        foreach (var (id, label) in new[] { ("apps", "Apps"), ("controls", "Controls"), ("clipboard", "Clipboard"), ("processes", "Processes"), ("docker", "Docker") })
+        foreach (var (id, label) in new[] { ("apps", "Apps"), ("controls", "Controls"), ("clipboard", "Clipboard") })
             if (pages.Contains(id)) labels.Add(label);
-        labels.Add("PCs");
+        labels.Add("More");
         foreach (var label in labels)
         {
             bool sel = label == "Home";
@@ -356,14 +356,13 @@ public sealed class PhonePreview : UserControl
         stack.Children.Add(RailItem("\uE80F", "Home", true));
         if (pages.Contains("apps")) stack.Children.Add(RailItem("\uF0E2", "Apps", false));
         if (pages.Contains("controls")) stack.Children.Add(RailItem("\uE9E9", "Controls", false));
-        if (pages.Contains("processes")) stack.Children.Add(RailItem("\uEA37", "Processes", false));
-        if (pages.Contains("docker")) stack.Children.Add(RailItem("\uE7B8", "Docker", false));
+        if (pages.Contains("clipboard")) stack.Children.Add(RailItem("\uE77F", "Clipboard", false));
 
         var grid = new Grid { Width = RailW, Background = Aurora ? B(Col("surface"), 0.6) : B("surface") };
         grid.RowDefinitions.Add(new RowDefinition());
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.Children.Add(stack);
-        var pc = RailItem("\uE713", "PCs", false);
+        var pc = RailItem("\uE712", "More", false);
         pc.Margin = new Thickness(6, 0, 6, 12);
         Grid.SetRow(pc, 1);
         grid.Children.Add(pc);
@@ -401,6 +400,7 @@ public sealed class PhonePreview : UserControl
         "apps" => AppsTile(w, h, pw, ph),
         "actions" => ActionsTile(w, h, s),
         "media" => MediaTile(h),
+        "assistant" => AssistantTile(h),
         _ => Readout(id, s, w, h),
     };
 
@@ -416,6 +416,29 @@ public sealed class PhonePreview : UserControl
         var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
         col.Children.Add(Txt("Now playing", h >= 2 ? 18 : 14, "text", true));
         col.Children.Add(Txt("Song · Artist, from any app", 13, "textMuted"));
+        row.Children.Add(col);
+        return Card(row, 16);
+    }
+
+    /// <summary>Stand-in for the phone's assistant tile: the string orb and "Ask your PC anything".</summary>
+    FrameworkElement AssistantTile(int h)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
+        int d = h >= 2 ? 72 : 40;
+        var orb = new Grid { Width = d, Height = d };
+        for (int i = 0; i < 4; i++)  // a few thin rings, tilted, for the strings
+            orb.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = d * (0.78 + 0.06 * i), Height = d * (0.92 - 0.08 * i), StrokeThickness = 1.2,
+                Stroke = B(Col(i % 2 == 0 ? "accent" : "accent2"), 0.85),
+                RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
+                RenderTransform = new RotateTransform { Angle = i * 45 },
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
+        row.Children.Add(orb);
+        var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
+        col.Children.Add(Txt(h >= 2 ? "Ask your PC anything" : "Ask your PC", h >= 2 ? 18 : 14, "text", true));
+        col.Children.Add(Txt("Tap the orb and speak", 13, "textMuted"));
         row.Children.Add(col);
         return Card(row, 16);
     }
@@ -664,6 +687,7 @@ public sealed class PhonePreview : UserControl
         "vol_up" => ("\uE995", "Volume up"),
         "screen_off" => ("\uE7F4", "Screen off"),
         "sleep" => ("\uE708", "Sleep"),
+        "screenshot" => ("\uE722", "Screenshot"),
         _ => ("\uE7C3", id),
     };
 
