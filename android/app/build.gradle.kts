@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.pcdock"
+    namespace = "dev.stringdeck"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.pcdock"
+        applicationId = "dev.stringdeck"
         minSdk = 26
         targetSdk = 35
         versionCode = 5

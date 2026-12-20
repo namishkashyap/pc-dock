@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PC Dock"
+rootProject.name = "String Deck"
 include(":app")

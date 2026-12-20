@@ -1,4 +1,4 @@
-"""Start the PC Dock agent:  py run.py   (the Windows app starts it for you with pythonw)"""
+"""Start the String Deck agent:  py run.py   (the Windows app starts it for you with pythonw)"""
 import asyncio
 import sys
 from pathlib import Path
@@ -25,12 +25,12 @@ def sync_packages():
 
 if __name__ == "__main__":
     if sys.platform != "win32":
-        sys.exit("The PC Dock agent supports Windows for now.")
+        sys.exit("The String Deck agent supports Windows for now.")
     if sys.stdout is None:  # started without a console (pythonw): keep a log next to the agent
         log = open(Path(__file__).resolve().parent / "agent.log", "w", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
     sync_packages()
-    from pcdock import config, server
+    from stringdeck import config, server
     try:
         asyncio.run(server.main(config.load()))
     except KeyboardInterrupt:

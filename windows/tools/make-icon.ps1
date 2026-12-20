@@ -1,8 +1,8 @@
-# Draws the PC Dock icon (a phone on its side showing three meters) and writes
-# Assets\AppIcon.png and Assets\PcDock.ico (PNG-compressed entries, 16-256 px).
+# Draws the String Deck icon (a phone on its side showing three meters) and writes
+# Assets\AppIcon.png and Assets\StringDeck.ico (PNG-compressed entries, 16-256 px).
 # Run with Windows PowerShell:  powershell -File tools\make-icon.ps1
 Add-Type -AssemblyName System.Drawing
-$assets = Join-Path $PSScriptRoot "..\PcDock\Assets"
+$assets = Join-Path $PSScriptRoot "..\StringDeck\Assets"
 New-Item -ItemType Directory -Force $assets | Out-Null
 
 function Draw-Icon([int]$size) {
@@ -59,5 +59,5 @@ foreach ($n in $sizes) {
     $offset += $pngs[$n].Length
 }
 foreach ($n in $sizes) { $w.Write($pngs[$n]) }
-[IO.File]::WriteAllBytes((Join-Path $assets "PcDock.ico"), $out.ToArray())
-"Wrote AppIcon.png and PcDock.ico"
+[IO.File]::WriteAllBytes((Join-Path $assets "StringDeck.ico"), $out.ToArray())
+"Wrote AppIcon.png and StringDeck.ico"

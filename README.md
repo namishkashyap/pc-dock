@@ -1,4 +1,4 @@
-# PC Dock
+# String Deck
 
 **Your Android phone, a live deck for your Windows PC.**
 
@@ -16,6 +16,7 @@ leaves your network.
 
 - **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
 - **The page under Home:** swipe up for a big clock over a wallpaper you pick, with what's playing and the PC's stats.
+- **String wallpapers:** shuffle for a new pattern of glowing strings (one orb, two, or long waves), in seven colour sets on eight backgrounds.
 - **Voice assistant:** talk or type to control the PC. It runs offline, answers out loud and can undo. No cloud, no API key.
 - **The PC's screen on the phone (test build):** live, about 50 ms behind, with touch, trackpad and keyboard.
 
@@ -25,12 +26,12 @@ leaves your network.
 <td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: just the time, in huge digits. Hold to end.</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/ambient.png" alt="The page under Home with animated strings"><br><sub>Under Home: a big clock over slow animated strings, with PC stats</sub></td>
-<td width="50%"><img src="docs/screenshots/apps.png" alt="Apps page"><br><sub>Apps: open PC apps and shortcut keys with one tap</sub></td>
+<td width="50%"><img src="docs/screenshots/ambient.png" alt="The page under Home with flowing strings"><br><sub>Under Home: a big clock over slow strings, with PC stats</sub></td>
+<td width="50%"><img src="docs/screenshots/strings.png" alt="String wallpaper colours and background"><br><sub>Shuffle for a new string pattern, then pick its colours and background</sub></td>
 </tr>
 <tr>
+<td width="50%"><img src="docs/screenshots/apps.png" alt="Apps page"><br><sub>Apps: open PC apps and shortcut keys with one tap</sub></td>
 <td width="50%"><img src="docs/screenshots/windows-layout.png" alt="Windows app: Layout designer"><br><sub>The Windows app: drag the phone's Home tiles around a live preview</sub></td>
-<td width="50%"><img src="docs/screenshots/windows-appearance.png" alt="Windows app: Appearance"><br><sub>The Windows app: themes, colours, background and type</sub></td>
 </tr>
 </table>
 
@@ -47,7 +48,7 @@ logs every session and turns the hours into a CSV you can invoice from.
 - See today's time, a 7-day bar chart, and hours and earnings per project.
 - Delete a session you didn't mean to log, with Undo.
 - Send the whole log to the PC as a CSV (Project, Date, Start, End, Hours, Rate, Amount). It lands in
-  `Downloads\PC Dock`. Everything else stays on the phone.
+  `Downloads\String Deck`. Everything else stays on the phone.
 
 ## What's in it
 
@@ -67,7 +68,7 @@ logs every session and turns the hours into a CSV you can invoice from.
 
 ### 1. On the PC (Windows 10 version 2004 or later, Python 3.10+ on PATH)
 
-Download `PCDock-windows-x64.zip` from [Releases](../../releases), unzip it anywhere and run **PCDock.exe**.
+Download `StringDeck-windows-x64.zip` from [Releases](../../releases), unzip it anywhere and run **StringDeck.exe**.
 The first time, it sets up the agent's Python environment in a window (a minute or so). After that the
 agent runs in the background, and the app's **Overview** shows the pairing code and the PC's address.
 When Windows Firewall asks, allow **private networks** so the phone can reach the PC over Wi-Fi.
@@ -75,19 +76,19 @@ When Windows Firewall asks, allow **private networks** so the phone can reach th
 Without the Windows app, you can run just the agent:
 
 ```powershell
-git clone https://github.com/namishkashyap/pc-dock
-cd pc-dock\agent
+git clone https://github.com/namishkashyap/string-deck
+cd string-deck\agent
 .\start-agent.bat
 ```
 
 **CPU temperature:** Windows doesn't give CPU temperature to normal programs. Install and run
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (as administrator, it can
-start with Windows) and PC Dock picks up the real CPU package temperature, clocks and GPU readings from it.
+start with Windows) and String Deck picks up the real CPU package temperature, clocks and GPU readings from it.
 Without it, the dock shows CPU load instead, plus GPU temperature on NVIDIA cards.
 
 ### 2. On the phone
 
-Install the APK from [Releases](../../releases) (or build it, below), open **PC Dock**, pick your PC from the
+Install the APK from [Releases](../../releases) (or build it, below), open **String Deck**, pick your PC from the
 list and enter the pairing code.
 
 **Over USB instead of Wi-Fi:** with USB debugging on, run `adb reverse tcp:8765 tcp:8765` on the PC, then tap
@@ -113,7 +114,7 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Screen | Shows | Controls |
 |---|---|---|
 | Home | Tiles you arrange yourself (up to 6 × 4): a big reading with a 90-second graph, the other readings, this PC and your first apps; now playing, the assistant, quick keys and a clock can be added | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
-| Page under Home | Swipe up from Home: a big clock and date over a wallpaper you pick (a glow, slow strings, a photo from the phone or the PC's own desktop picture), with what's playing and one line of PC stats | Customise: wallpaper, dim, blur, thin or bold clock, what shows. Kept on the phone |
+| Page under Home | Swipe up from Home: a big clock and date over a wallpaper you pick (a glow, slow strings you can shuffle and colour, a photo from the phone or the PC's own desktop picture), with what's playing and one line of PC stats | Customise: wallpaper, string pattern, string colours and background, dim, blur, thin or bold clock, what shows. Kept on the phone |
 | Assistant | Tap the string orb (top bar or Home) and talk, or type: "mute for an hour", "open VS Code and Chrome", "what's using the CPU?", "how hot is the GPU?", "set volume to 30", "take a screenshot", "play lo-fi", "lock the PC" | Says the answer aloud (turn it off in the overlay); Undo for volume, brightness, mute and restart. Runs offline on the PC: no account, no cloud, no API key |
 | Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
@@ -124,8 +125,8 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Phone's media controls | The PC's track in the notification shade and on the lock screen, with art | Play, pause, skip and seek from there or with headphone buttons |
 | More › PCs | This PC's model, Windows version, processor, graphics, memory, address, latency; other PCs on the network | Switch PC, pair a new one, Wake-on-LAN |
 
-**Send to PC from any app:** share a file, photo or link to **PC Dock** in Android's share sheet. Files land in
-`Downloads\PC Dock` on the PC; links open in the PC's browser.
+**Send to PC from any app:** share a file, photo or link to **String Deck** in Android's share sheet. Files land in
+`Downloads\String Deck` on the PC; links open in the PC's browser.
 
 **Clipboard and privacy:** the agent keeps the last 20 texts you copied, in memory only, and sends them to your
 paired phone and nowhere else. Copies that password managers mark as private are never sent. Turn it off,
@@ -144,12 +145,12 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 **Windows app** (.NET 10 SDK; no Visual Studio needed):
 
 ```powershell
-cd windows\PcDock
+cd windows\StringDeck
 dotnet build -c Debug -p:Platform=x64
-.\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\PCDock.exe
+.\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\StringDeck.exe
 ```
 
-Run from the repository, it finds `agent\` by itself. `PCDock.exe --page appearance` opens straight on a page.
+Run from the repository, it finds `agent\` by itself. `StringDeck.exe --page appearance` opens straight on a page.
 
 ## Design
 
@@ -160,11 +161,11 @@ rules are in [docs/DESIGN.md](docs/DESIGN.md).
 ## Protocol
 
 The apps and the agent speak JSON over a WebSocket on port 8765; see the top of
-[agent/pcdock/server.py](agent/pcdock/server.py). Discovery is a UDP broadcast of `PCDOCK_DISCOVER` on
+[agent/stringdeck/server.py](agent/stringdeck/server.py). Discovery is a UDP broadcast of `STRINGDECK_DISCOVER` on
 port 8766. The dock's look and layout travel as `{"type":"dock","config":{...}}`, defined in
-[agent/pcdock/dockconfig.py](agent/pcdock/dockconfig.py). Anything that speaks this protocol can be a client
+[agent/stringdeck/dockconfig.py](agent/stringdeck/dockconfig.py). Anything that speaks this protocol can be a client
 (a tablet, an e-ink display, a web page). The assistant is the `assistant` action (`{"text": "..."}`); its
-commands are matched by [agent/pcdock/assistant.py](agent/pcdock/assistant.py), so adding one is a few lines of Python.
+commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assistant.py), so adding one is a few lines of Python.
 
 ## Roadmap
 

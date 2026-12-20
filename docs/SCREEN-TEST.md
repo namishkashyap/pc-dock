@@ -16,7 +16,7 @@ Pixel 7a on the same 5 GHz Wi-Fi 6 network.
 | Decode | Android MediaCodec with `KEY_LOW_LATENCY` (Exynos decoder on the Pixel 7a), straight to a SurfaceView |
 | Input | Windows `SendInput`: absolute mouse over the whole desktop, wheel, keys, shortcuts, Unicode text |
 
-Requirements: ffmpeg 7.1 or newer with `gfxcapture` (in PATH, beside the agent, or `PCDOCK_FFMPEG`).
+Requirements: ffmpeg 7.1 or newer with `gfxcapture` (in PATH, beside the agent, or `STRINGDECK_FFMPEG`).
 
 ## Results
 

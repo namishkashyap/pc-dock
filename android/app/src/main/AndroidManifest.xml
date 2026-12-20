@@ -18,12 +18,12 @@
     </queries>
 
     <application
-        android:label="PC Dock"
+        android:label="String Deck"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PcDock">
+        android:theme="@style/Theme.StringDeck">
         <activity
             android:name=".MainActivity"
             android:exported="true"

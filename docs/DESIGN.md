@@ -1,16 +1,16 @@
-# PC Dock: design
+# String Deck: design
 
-PC Dock follows Microsoft's [Fluent 2](https://fluent2.microsoft.design/) design system on both sides.
+String Deck follows Microsoft's [Fluent 2](https://fluent2.microsoft.design/) design system on both sides.
 The Windows app uses WinUI 3, which implements Fluent 2 natively. The phone dock uses the same tokens,
 so the two look like one product.
 
 ## One config, two screens
 
 Everything you can change lives in one object, `dock` in `agent/config.json`, defined and validated by
-`agent/pcdock/dockconfig.py`. The Windows app edits it; the agent checks it, saves it and pushes it to
+`agent/stringdeck/dockconfig.py`. The Windows app edits it; the agent checks it, saves it and pushes it to
 every connected phone; the phone redraws at once (`android/.../ui/theme/Theme.kt` reads every colour,
 size and layout choice from it). The Windows app's live preview draws the same config by the same rules
-(`windows/PcDock/Controls/PhonePreview.cs`).
+(`windows/StringDeck/Controls/PhonePreview.cs`).
 
 ```
 Windows app --set_dock(patch)--> agent --validate, save--> {"type":"dock"} --> every phone

@@ -1,5 +1,5 @@
 @echo off
-rem Starts the PC Dock agent. First run sets up a Python environment in .venv.
+rem Starts the String Deck agent. First run sets up a Python environment in .venv.
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo Setting up Python environment...
