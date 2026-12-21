@@ -14,6 +14,7 @@ leaves your network.
 
 ## What's new
 
+- **Meetings and the mic:** mute the PC's mic for every app from the phone, and see which apps are using the mic or camera. In a Zoom, Teams, Google Meet, Discord or Slack call, a chip in the top bar opens the call's buttons: camera, share, raise hand and leave (hold to confirm), plus a shortcut to the PC's screen.
 - **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
 - **The page under Home:** swipe up for a big clock over a wallpaper you pick, with what's playing and the PC's stats.
 - **Clock and timer fonts:** the big clock under Home and the Focus timer each pick their own font: Digital (an LCD, its unlit segments glowing faintly), Pixel or Clean. Under Home it's in Customise; on Focus, the Aa button. Every other screen stays in the clean font.

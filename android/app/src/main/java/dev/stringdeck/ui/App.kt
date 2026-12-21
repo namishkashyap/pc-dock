@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -152,6 +153,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     var destId by rememberSaveable { mutableStateOf("home") }
     var moreId by rememberSaveable { mutableStateOf("pcs") }
     var menuOpen by remember { mutableStateOf(false) }
+    var meetOpen by remember { mutableStateOf(false) }
     // Home's tiles open pages by id; the ones that moved into More open there.
     val open: (String) -> Unit = { id ->
         when (id) {
@@ -161,6 +163,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         }
     }
     val send: Send = { a, args -> vm.send(a, args) }
+    val select0: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
     val cfg = Dock.config
     val safe = rememberSafeEdges()
 
@@ -221,7 +224,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         } else {
             val live = conn is Conn.Live
             val railRight = cfg.layout.railRight
-            val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false }
+            val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
             // On a bare wallpaper (nothing over it) the bar fades away with the page's buttons; a tap brings both back.
             val bare by animateFloatAsState(if (vm.ambient.wallOnly && !HomePage.chrome) 1f else 0f, tween(450), label = "bare")
             val barAlpha = if (dest == Dest.Home) 1f - HomePage.progress * bare else 1f
@@ -236,7 +239,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             }
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
                                 vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
-                            Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt)
+                            Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt) { meetOpen = true }
                             Dest.Focus -> FocusScreen(focus, vm::sendFocusLog)
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Screen -> {}
@@ -266,6 +269,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                     // Home and Focus are tabs; every other page is one tap away in the More menu.
                     val menu = buildList {
                         add(MenuItem(Dest.Screen.label, Dest.Screen.icon, false) { select(Dest.Screen) })
+                        add(MenuItem("Meeting", Icons.Outlined.Groups, meetOpen) { menuOpen = false; meetOpen = true })
                         listOf(Dest.Apps, Dest.Controls, Dest.Clipboard).filter { it in dests }.forEach { d ->
                             add(MenuItem(d.label, d.icon, dest == d) { select(d) })
                         }
@@ -279,7 +283,11 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                                 tabs = listOf(Dest.Home, Dest.Focus).filter { it in dests }, dest = dest, onSelect = select,
                                 here = if (dest == Dest.More) section.label else dest.label, menuOpen = menuOpen, openMenu = { menuOpen = !menuOpen },
                                 live = live, assistant = listen,
-                            ) { FocusChip(focus) { select(Dest.Focus) } }
+                            ) {
+                                MeetingChip(stats) { menuOpen = false; meetOpen = !meetOpen }
+                                if (meetingChipShown(stats) && focus.running) Spacer(Modifier.width(8.dp))
+                                FocusChip(focus) { select(Dest.Focus) }
+                            }
                         }
                         content(Modifier.weight(1f).fillMaxWidth())
                     }
@@ -299,6 +307,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                 }
             }
         }
+        if (pc != null) MeetingPanel(meetOpen && conn is Conn.Live, stats, send, { select0(Dest.Screen) }) { meetOpen = false }
         if (pc != null) AssistantLayer(asst.open) {
             AssistantOverlay(asst, asstLevel, asstSpeak, AssistantActions(
                 listen = listen, stop = vm::stopListening, ask = vm::ask, undo = vm::undoAssistant,

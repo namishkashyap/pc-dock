@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 
 val shape get() = RoundedCornerShape(S.radius)
 
-private fun tap(view: android.view.View) = view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+internal fun tap(view: android.view.View) = view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
 
 /** Fluent card: tile fill with a 1 dp stroke (Windows outlines with strokes rather than key shadows). */
 @Composable

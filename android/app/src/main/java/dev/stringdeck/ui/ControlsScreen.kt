@@ -47,7 +47,7 @@ import dev.stringdeck.ui.theme.T
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.stringdeck.data.MediaState = dev.stringdeck.data.MediaState(false),
-                   mediaArt: androidx.compose.ui.graphics.ImageBitmap? = null) {
+                   mediaArt: androidx.compose.ui.graphics.ImageBitmap? = null, openMeeting: () -> Unit = {}) {
     Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(S.gap)) {
             NowPlayingCard(media, mediaArt, send, Modifier.fillMaxWidth())
@@ -77,6 +77,7 @@ fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.stringdeck.dat
         }
 
         Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+            MicCard(s, send, openMeeting, Modifier.fillMaxWidth())
             Card(Modifier.fillMaxWidth()) {
                 SectionTitle("Power")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
