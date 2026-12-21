@@ -376,8 +376,12 @@ internal fun FontChoice(name: String, key: String, on: Boolean, onClick: () -> U
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Digits("20:45", T.reading(24, key), if (on) C.textHi else C.textMid, ghost = 0.15f,
-            modifier = Modifier.semantics { contentDescription = name })
+        // A fixed-height slot: each font has its own line height, and the tiles must stay the same size.
+        Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
+            Digits("20:45", T.reading(24, key), if (on) C.textHi else C.textMid, ghost = 0.15f,
+                modifier = Modifier.semantics { contentDescription = name })
+        }
+        Spacer(Modifier.height(2.dp))
         Text(name, style = T.label, color = if (on) C.textHi else C.textMid)
     }
 }

@@ -290,14 +290,18 @@ private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit) {
             }
             Pill(if (f.projects.isEmpty()) "Add a project" else "Add", false, icon = Icons.Outlined.Add, onClick = add)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Count up", 25 to "25", 50 to "50", 90 to "90").forEach { (m, label) ->
-                    Pill(label, f.blockMin == m) { f.chooseBlock(m) }
+        // On a narrower card (Pixel 7a) Start and the time buttons get tighter, so all four times stay in view.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 420.dp
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Count up", 25 to "25", 50 to "50", 90 to "90").forEach { (m, label) ->
+                        Pill(label, f.blockMin == m, pad = if (narrow) 11.dp else 14.dp) { f.chooseBlock(m) }
+                    }
                 }
+                PrimaryButton("Start", { f.start() }, Modifier.width(if (narrow) 84.dp else 112.dp))
+                RoundAction(Icons.Outlined.Fullscreen, "Start on the focus screen") { f.start(); f.fullScreen = true }
             }
-            PrimaryButton("Start", { f.start() }, Modifier.width(112.dp))
-            RoundAction(Icons.Outlined.Fullscreen, "Start on the focus screen") { f.start(); f.fullScreen = true }
         }
     }
 }
@@ -466,12 +470,13 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, modi
 
 @Composable
 private fun Pill(text: String, on: Boolean, enabled: Boolean = true, icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-                 onClick: () -> Unit) {
+                 pad: Dp = 14.dp, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.heightIn(min = 44.dp).clip(shape).background(if (on) C.accent.copy(alpha = 0.22f) else C.surfaceHi)
+        Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(shape).background(if (on) C.accent.copy(alpha = 0.22f) else C.surfaceHi)
             .border(1.dp, if (on) C.accent else C.line, shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = pad),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
