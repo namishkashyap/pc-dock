@@ -329,6 +329,7 @@ class Agent:
             # A new code locks out every phone until it pairs again, including those that paired by asking.
             self.cfg["pair_code"] = f"{secrets.randbelow(10**6):06d}"
             self.cfg["phones"] = []
+            config_store.announce(self.cfg, VERSION)
             config_store.save(self.cfg)
             return {"type": "pair_code", "code": self.cfg["pair_code"]}
         raise ValueError(f"Unknown action: {action}")
@@ -733,4 +734,8 @@ async def main(cfg: dict):
         print(f"  Address:       {', '.join(local_ips()) or 'unknown'} : {cfg['port']}")
         print(f"  USB:           adb reverse tcp:{cfg['port']} tcp:{cfg['port']}  then 127.0.0.1")
         print("")
-        await agent.pump()
+        config_store.announce(cfg, VERSION)
+        try:
+            await agent.pump()
+        finally:
+            config_store.withdraw()

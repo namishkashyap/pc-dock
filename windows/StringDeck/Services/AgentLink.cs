@@ -41,6 +41,7 @@ public sealed class AgentLink
     readonly SemaphoreSlim _sendLock = new(1, 1);
     int _nextId = 1;
     bool _startedAgent;
+    bool _refused;   // the agent on the port said no to this app's code
     DateTime _startedAt;
 
     // Debounced dock edits: changes made within 60 ms go out as one patch.
@@ -96,8 +97,28 @@ public sealed class AgentLink
         return true;
     }
 
+    static readonly string RunningPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StringDeck", "agent.json");
+
+    /// <summary>The agent that is running now, wherever it was installed: it writes its port and code to agent.json.</summary>
+    bool ReadRunningAgent()
+    {
+        try
+        {
+            if (!File.Exists(RunningPath)) return false;
+            var run = JsonNode.Parse(File.ReadAllText(RunningPath))!.AsObject();
+            using (var p = Process.GetProcessById(run["pid"]!.GetValue<int>()))
+                if (p.HasExited) return false;
+            Port = run["port"]?.GetValue<int>() ?? 8765;
+            PairCode = run["pair_code"]?.ToString() ?? "";
+            return PairCode.Length > 0;
+        }
+        catch { return false; }
+    }
+
     bool ReadAgentConfig()
     {
+        if (ReadRunningAgent()) return true;
         if (AgentDir == null) return false;
         var path = Path.Combine(AgentDir, "config.json");
         if (!File.Exists(path)) return false;
@@ -220,6 +241,16 @@ public sealed class AgentLink
                 LastError = e.Message;
             }
             _ws = null;
+            if (_refused)
+            {
+                // Something else answers on the agent's port and doesn't take this code (an older agent from another
+                // folder): starting a second agent would only fail on the same port.
+                _refused = false;
+                LastError = "Another String Deck agent is running on this PC (an older copy). Close it (pythonw.exe in Task Manager) and this one starts.";
+                SetState(LinkState.AgentStopped);
+                await Task.Delay(3000);
+                continue;
+            }
             if (!_startedAgent && State != LinkState.Live) StartAgent();
             else if (State != LinkState.Starting || DateTime.UtcNow - _startedAt > TimeSpan.FromSeconds(25)) SetState(LinkState.AgentStopped);
             await Task.Delay(1200);
@@ -263,6 +294,7 @@ public sealed class AgentLink
                 Ui(() => { Presets = msg["items"]?.AsObject(); Reply?.Invoke(msg); });
                 break;
             case "denied":
+                _refused = true;
                 LastError = "The pairing code changed. Reconnecting…";
                 break;
             case "dock":
