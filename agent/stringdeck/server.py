@@ -42,7 +42,7 @@ from . import clipboard, controls, dockconfig, media, pcinfo, screen, wallpaper
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
-VERSION = "0.5.0-dev"
+VERSION = "0.5.0"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "String Deck"
