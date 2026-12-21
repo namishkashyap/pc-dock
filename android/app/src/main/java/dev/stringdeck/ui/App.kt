@@ -6,7 +6,22 @@ import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -135,6 +150,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     }
     var destId by rememberSaveable { mutableStateOf("home") }
     var moreId by rememberSaveable { mutableStateOf("pcs") }
+    var menuOpen by remember { mutableStateOf(false) }
     // Home's tiles open pages by id; the ones that moved into More open there.
     val open: (String) -> Unit = { id ->
         when (id) {
@@ -204,12 +220,15 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         } else {
             val live = conn is Conn.Live
             val railRight = cfg.layout.railRight
-            val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false }
+            val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false }
+            // On a bare wallpaper (nothing over it) the bar fades away with the page's buttons; a tap brings both back.
+            val bare by animateFloatAsState(if (vm.ambient.wallOnly && !HomePage.chrome) 1f else 0f, tween(450), label = "bare")
+            val barAlpha = if (dest == Dest.Home) 1f - HomePage.progress * bare else 1f
             val content: @Composable (Modifier) -> Unit = { m ->
                 Box(m) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
-                            Dest.Home -> HomePager(HomeEdit.editing, home = {
+                            Dest.Home -> HomePager(HomeEdit.editing, vm.ambient.swipe == "horizontal", home = {
                                 HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant)
                             }) { goHome ->
                                 AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
@@ -220,7 +239,8 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.Focus -> FocusScreen(focus, vm::sendFocusLog)
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Screen -> {}
-                            Dest.More -> MoreScreen(sections, section, { moreId = it.id }) { s ->
+                            // With the top tabs the More menu picks the section, so the page needs no chips of its own.
+                            Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { moreId = it.id }) { s ->
                                 when (s) {
                                     MoreSection.Processes -> ProcessesScreen(procs, send)
                                     MoreSection.Pcs -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
@@ -241,15 +261,33 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                         }) { select(Dest.Home) }
                 }
             } else when (cfg.layout.navStyle) {
-                "tabs" -> Column(Modifier.fillMaxSize().padding(safe.padding)) {
-                    if (HomeEdit.editing && dest == Dest.Home) {
-                        EditBar(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)
-                    } else TopTabs(dests, dest, select, live, pc.name, latency, listen) { FocusChip(focus) { select(Dest.Focus) } }
-                    content(Modifier.weight(1f).fillMaxWidth())
+                "tabs" -> Box(Modifier.fillMaxSize().padding(safe.padding)) {
+                    // Home and Focus are tabs; every other page is one tap away in the More menu.
+                    val menu = buildList {
+                        add(MenuItem(Dest.Screen.label, Dest.Screen.icon, false) { select(Dest.Screen) })
+                        listOf(Dest.Apps, Dest.Controls, Dest.Clipboard).filter { it in dests }.forEach { d ->
+                            add(MenuItem(d.label, d.icon, dest == d) { select(d) })
+                        }
+                        sections.forEach { m -> add(MenuItem(m.label, m.icon, dest == Dest.More && section == m) { moreId = m.id; select(Dest.More) }) }
+                    }
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().height(64.dp).alpha(barAlpha)) {
+                            if (HomeEdit.editing && dest == Dest.Home) {
+                                EditBar(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)
+                            } else if (barAlpha > 0.02f) TopTabs(
+                                tabs = listOf(Dest.Home, Dest.Focus).filter { it in dests }, dest = dest, onSelect = select,
+                                here = if (dest == Dest.More) section.label else dest.label, menuOpen = menuOpen, openMenu = { menuOpen = !menuOpen },
+                                live = live, assistant = listen,
+                            ) { FocusChip(focus) { select(Dest.Focus) } }
+                        }
+                        content(Modifier.weight(1f).fillMaxWidth())
+                    }
+                    MenuPanel(menuOpen, menu, live, pc.name, latency, { menuOpen = false })
                 }
                 "floating" -> Box(Modifier.fillMaxSize().padding(safe.padding)) {
                     content(Modifier.fillMaxSize().padding(start = if (railRight) 0.dp else 76.dp, end = if (railRight) 76.dp else 0.dp))
-                    FloatingNav(dests, dest, select, live, Modifier.align(if (railRight) Alignment.CenterEnd else Alignment.CenterStart), listen)
+                    if (barAlpha > 0.02f) FloatingNav(dests, dest, select, live,
+                        Modifier.align(if (railRight) Alignment.CenterEnd else Alignment.CenterStart).alpha(barAlpha), listen)
                 }
                 else -> Row(Modifier.fillMaxSize()) {
                     val slim = cfg.layout.navStyle == "icons"
@@ -338,32 +376,101 @@ private fun FloatingNav(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit,
     }
 }
 
-/** Bento tabs along the top: the page you are on is a filled pill; the PC, its ping and the clock sit on the right. */
+/**
+ * The top bar, kept short: Home and Focus as tabs, the page you're on when it lives in the menu, and More, which
+ * opens every other page. On the right only the focus timer, the assistant, the connection dot and the clock.
+ */
 @Composable
-private fun TopTabs(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, live: Boolean, pcName: String, latency: Int?,
-                    assistant: () -> Unit, timer: @Composable () -> Unit = {}) {
+private fun TopTabs(tabs: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, here: String, menuOpen: Boolean, openMenu: () -> Unit,
+                    live: Boolean, assistant: () -> Unit, timer: @Composable () -> Unit = {}) {
     val now = rememberNow()
     Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        dests.forEach { d -> TabPill(d.label, d == dest) { onSelect(d) } }
+        tabs.forEach { d -> TabPill(d.label, d == dest) { onSelect(d) } }
+        if (dest !in tabs) TabPill(here, true) { openMenu() }
+        Spacer(Modifier.width(4.dp))
+        val shape = RoundedCornerShape(14.dp)
+        val fill by animateColorAsState(if (menuOpen) C.selected else C.surface.copy(alpha = 0f), tween(150), label = "menu")
+        val turn by animateFloatAsState(if (menuOpen) 180f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "chevron")
+        Row(
+            Modifier.heightIn(min = 44.dp).clip(shape).background(fill).border(1.dp, C.line, shape)
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClickLabel = "Open the menu", onClick = openMenu)
+                .padding(start = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.GridView, contentDescription = null, tint = C.textMid, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("More", style = T.body, color = C.textMid, maxLines = 1)
+            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = C.textMid,
+                modifier = Modifier.padding(start = 2.dp).size(20.dp).graphicsLayer { rotationZ = turn })
+        }
         Spacer(Modifier.weight(1f))
         timer()
         Spacer(Modifier.width(12.dp))
         AssistantButton(38.dp, assistant)
-        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(24.dp).background(C.line))
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm))
-        Spacer(Modifier.width(8.dp))
-        Text(if (live) pcName else "Offline", style = T.body, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).widthIn(max = 200.dp))
-        if (live && latency != null) {
-            Spacer(Modifier.width(16.dp))
-            Icon(Icons.Outlined.Wifi, null, tint = C.textMid, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("$latency ms", style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textMid, maxLines = 1, softWrap = false)
-        }
+        Spacer(Modifier.width(16.dp))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm)
+            .semantics { contentDescription = if (live) "Connected" else "Offline" })
         if (Dock.config.layout.showClock) {
-            Spacer(Modifier.width(20.dp))
+            Spacer(Modifier.width(12.dp))
             Text(clockText(now), style = T.numM, color = C.textHi, maxLines = 1, softWrap = false)
         }
+    }
+}
+
+/** One place in the More menu. */
+private class MenuItem(val label: String, val icon: ImageVector, val selected: Boolean, val onClick: () -> Unit)
+
+/** The More menu: the PC and its ping on top, then every page that isn't a tab. A tap outside closes it. */
+@Composable
+private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcName: String, latency: Int?, close: () -> Unit) {
+    if (open) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
+    AnimatedVisibility(
+        open, Modifier.padding(start = 16.dp, top = 60.dp),
+        enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.82f, stiffness = 520f), initialScale = 0.94f, transformOrigin = TransformOrigin(0.1f, 0f)),
+        exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.96f, transformOrigin = TransformOrigin(0.1f, 0f)),
+    ) {
+        val shape = RoundedCornerShape(20.dp)
+        Column(
+            Modifier.width(456.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm))
+                Spacer(Modifier.width(10.dp))
+                Text(if (live) pcName else "Offline", style = T.section, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                if (live && latency != null) {
+                    Icon(Icons.Outlined.Wifi, null, tint = C.textMid, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("$latency ms", style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textMid, maxLines = 1)
+                }
+            }
+            items.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { m -> MenuTile(m, Modifier.weight(1f)) }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuTile(m: MenuItem, modifier: Modifier) {
+    val shape = RoundedCornerShape(14.dp)
+    val press = remember { MutableInteractionSource() }
+    val down by press.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (down) 0.96f else 1f, spring(dampingRatio = 0.7f, stiffness = 700f), label = "tile")
+    Column(
+        modifier.height(84.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape)
+            .background(if (m.selected) C.accent.copy(alpha = 0.22f) else C.surfaceHi)
+            .border(1.dp, if (m.selected) C.accent else C.line, shape)
+            .clickable(press, indication = null, role = Role.Button, onClick = m.onClick).padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Icon(m.icon, contentDescription = null, tint = if (m.selected) C.textHi else C.textMid, modifier = Modifier.size(24.dp))
+        Text(m.label, style = T.body, color = if (m.selected) C.textHi else C.textMid, maxLines = 1)
     }
 }
 

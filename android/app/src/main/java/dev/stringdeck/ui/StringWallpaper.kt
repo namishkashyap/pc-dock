@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -24,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.stringdeck.data.Ambient
 import dev.stringdeck.ui.theme.C
 import kotlin.math.PI
 import kotlin.math.sin
@@ -32,6 +37,17 @@ import kotlin.math.sin
 class StringPalette(val name: String, private val a: Color?, private val b: Color?) {
     val first: Color get() = a ?: C.accent
     val second: Color get() = b ?: C.accent2
+}
+
+/** The colours of palette [index]: a built-in pair, or (100 + i) a gradient made on the phone. */
+fun stringColors(a: Ambient, index: Int = a.stringPalette): List<Color> =
+    if (index >= 100) a.gradients.getOrNull(index - 100)?.map { Color(it) } ?: listOf(C.accent, C.accent2)
+    else StringPalettes.getOrElse(index) { StringPalettes[0] }.let { listOf(it.first, it.second) }
+
+/** A touch on the wallpaper plucks the strings: they swing wider for a moment, then settle. */
+object StringTouch {
+    var plucks by mutableIntStateOf(0)
+    fun pluck() { plucks++ }
 }
 
 val StringPalettes = listOf(
@@ -57,65 +73,87 @@ val StringBackgrounds: List<Pair<String, Color?>> = listOf(
 )
 
 /**
- * The string wallpaper. [seed] picks the pattern: 0 is the original single orb; any other seed makes its own
- * arrangement (one orb placed somewhere, a big and a small orb, or long strings flowing across the screen).
+ * The string wallpaper. The seed picks the arrangement (0 is the original single orb); the page's settings pick
+ * the pattern (one orb, a big and a small orb, or long strings across the screen), how many strings, their glow,
+ * speed and colours, and where they sit (dragged while customising).
  */
 @Composable
-fun StringWallpaper(seed: Int, palette: Int, background: Int, modifier: Modifier) {
-    val p = StringPalettes.getOrElse(palette) { StringPalettes[0] }
-    val colors = listOf(p.first, p.second)
-    val bg = StringBackgrounds.getOrNull(background)?.second
+fun StringWallpaper(a: Ambient, modifier: Modifier) {
+    val seed = a.stringSeed
+    val colors = stringColors(a)
+    val bg = StringBackgrounds.getOrNull(a.stringBackground)?.second
     val r = remember(seed) { java.util.Random(seed.toLong()) }
-    val style = remember(seed) { if (seed == 0) 0 else r.nextInt(3) }
+    val seeded = remember(seed) { if (seed == 0) 0 else r.nextInt(3) }
+    val style = if (a.stringStyle in 0..2) a.stringStyle else seeded
+    val count = a.stringCount
+    // A pluck: up quickly, back down slowly.
+    val kick = remember { Animatable(0f) }
+    LaunchedEffect(StringTouch.plucks) {
+        if (StringTouch.plucks > 0) {
+            kick.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            kick.animateTo(0f, tween(1800, easing = FastOutSlowInEasing))
+        }
+    }
+    val energy = 0.15f + 0.55f * kick.value
     BoxWithConstraints(modifier) {
         if (bg != null) Box(Modifier.fillMaxSize().background(bg))
-        when (style) {
-            1 -> {
-                // A big orb and a smaller one, each woven differently.
-                val big = remember(seed) { floatArrayOf(0.28f + r.nextFloat() * 0.14f, 0.5f + (r.nextFloat() - 0.5f) * 0.2f) }
-                val small = remember(seed) { floatArrayOf(0.68f + r.nextFloat() * 0.16f, 0.45f + r.nextFloat() * 0.25f) }
-                Glow(colors[0], big[0], big[1])
-                PlacedOrb(maxWidth, maxHeight, big[0], big[1], minOf(maxHeight * 0.9f, maxWidth * 0.5f), colors, seed, 6)
-                PlacedOrb(maxWidth, maxHeight, small[0], small[1], minOf(maxHeight * 0.45f, maxWidth * 0.26f), colors.reversed(), seed + 1, 4)
-            }
-            2 -> Waves(seed, colors, Modifier.fillMaxSize())
-            else -> {
-                // One orb: in the middle for the original look, otherwise a little to one side and its own size.
-                val at = remember(seed) {
-                    if (seed == 0) floatArrayOf(0.5f, 0.5f, 0.95f, 6f)
-                    else floatArrayOf(listOf(0.35f, 0.5f, 0.65f)[r.nextInt(3)], 0.45f + r.nextFloat() * 0.1f, 0.8f + r.nextFloat() * 0.3f, (4 + r.nextInt(5)).toFloat())
+        val w = maxWidth
+        val h = maxHeight
+        Box(Modifier.fillMaxSize().offset(w * a.stringX, h * a.stringY)) {
+            when (style) {
+                1 -> {
+                    // A big orb and a smaller one, each woven differently.
+                    val big = remember(seed) { floatArrayOf(0.28f + r.nextFloat() * 0.14f, 0.5f + (r.nextFloat() - 0.5f) * 0.2f) }
+                    val small = remember(seed) { floatArrayOf(0.68f + r.nextFloat() * 0.16f, 0.45f + r.nextFloat() * 0.25f) }
+                    Glow(colors[0], big[0], big[1], a.stringGlow)
+                    PlacedOrb(w, h, big[0], big[1], minOf(h * 0.9f, w * 0.5f), colors, seed,
+                        if (count > 0) count else 6, a, energy)
+                    PlacedOrb(w, h, small[0], small[1], minOf(h * 0.45f, w * 0.26f), colors.reversed(), seed + 1,
+                        if (count > 0) (count * 2 / 3).coerceAtLeast(2) else 4, a, energy)
                 }
-                Glow(colors[0], at[0], at[1])
-                PlacedOrb(maxWidth, maxHeight, at[0], at[1], minOf(maxHeight * at[2], maxWidth * 0.6f), colors, seed, at[3].toInt())
+                2 -> Waves(seed, colors, count, a.stringGlow, a.stringSpeed, kick.value, Modifier.fillMaxSize())
+                else -> {
+                    // One orb: in the middle for the original look, otherwise a little to one side and its own size.
+                    val at = remember(seed) {
+                        if (seed == 0) floatArrayOf(0.5f, 0.5f, 0.95f, 6f)
+                        else floatArrayOf(listOf(0.35f, 0.5f, 0.65f)[r.nextInt(3)], 0.45f + r.nextFloat() * 0.1f, 0.8f + r.nextFloat() * 0.3f, (4 + r.nextInt(5)).toFloat())
+                    }
+                    Glow(colors[0], at[0], at[1], a.stringGlow)
+                    PlacedOrb(w, h, at[0], at[1], minOf(h * at[2], w * 0.6f), colors, seed,
+                        if (count > 0) count else at[3].toInt(), a, energy)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PlacedOrb(w: Dp, h: Dp, cx: Float, cy: Float, d: Dp, colors: List<Color>, seed: Int, strands: Int) {
+private fun PlacedOrb(w: Dp, h: Dp, cx: Float, cy: Float, d: Dp, colors: List<Color>, seed: Int, strands: Int, a: Ambient, energy: Float) {
     StringOrb(
         Modifier.offset(w * cx - d / 2, h * cy - d / 2).size(d).alpha(0.8f),
-        energy = 0.15f, busy = false, strands = strands, fps = 30, colors = colors, seed = seed,
+        energy = energy, busy = false, strands = strands, fps = 30, colors = colors, seed = seed,
+        glow = a.stringGlow, speed = a.stringSpeed,
     )
 }
 
 /** A soft light of the strings' colour behind them, so a plain background doesn't look flat. */
 @Composable
-private fun Glow(color: Color, cx: Float, cy: Float) {
+private fun Glow(color: Color, cx: Float, cy: Float, glow: Float) {
+    if (glow <= 0f) return
     Canvas(Modifier.fillMaxSize()) {
         val c = Offset(size.width * cx, size.height * cy)
-        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.10f), Color.Transparent), c, size.minDimension * 0.75f),
+        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = (0.10f * glow).coerceAtMost(0.3f)), Color.Transparent), c, size.minDimension * 0.75f),
             radius = size.minDimension * 0.75f, center = c)
     }
 }
 
 /** Long strings across the whole screen, each a slow sum of two waves. */
 @Composable
-private fun Waves(seed: Int, colors: List<Color>, modifier: Modifier) {
-    val lines = remember(seed) {
+private fun Waves(seed: Int, colors: List<Color>, count: Int, glow: Float, speed: Float, kick: Float, modifier: Modifier) {
+    val lines = remember(seed, count) {
         val r = java.util.Random(seed.toLong() * 31 + 7)
-        val n = 5 + r.nextInt(5)
+        val picked = 5 + r.nextInt(5)
+        val n = if (count > 0) count else picked
         val centre = 0.35f + r.nextFloat() * 0.3f
         val spread = 0.12f + r.nextFloat() * 0.18f
         List(n) { i ->
@@ -130,30 +168,31 @@ private fun Waves(seed: Int, colors: List<Color>, modifier: Modifier) {
             )
         }
     }
-    var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        var last = 0L
-        while (true) withFrameMillis { now -> if (now - last >= 33) { time = now / 1000f; last = now } }
-    }
+    // The same smooth clock as the orbs: time is added up, so a pluck or a new speed never makes the waves jump.
+    val m = remember { StringMotion() }
+    val tick = rememberStringClock(m, 30, kick, false, speed)
     Canvas(modifier) {
+        tick
         val thin = 1.3.dp.toPx()
-        val brush = Brush.linearGradient(listOf(colors[0], colors[1], colors[0]), Offset.Zero, Offset(size.width, size.height))
-        drawCircle(Brush.radialGradient(listOf(colors[0].copy(alpha = 0.08f), Color.Transparent),
+        val brush = Brush.linearGradient(colors + colors.first(), Offset.Zero, Offset(size.width, size.height))
+        if (glow > 0f) drawCircle(Brush.radialGradient(listOf(colors[0].copy(alpha = (0.08f * glow).coerceAtMost(0.25f)), Color.Transparent),
             Offset(size.width / 2, size.height / 2), size.width * 0.6f), radius = size.width * 0.6f, center = Offset(size.width / 2, size.height / 2))
+        val swing = 1f + 0.8f * m.energy
         for (l in lines) {
             val path = Path()
-            val steps = 120
+            // From half a screen off the left to half a screen off the right, so moved strings never end at an edge.
+            val steps = 200
             for (j in 0..steps) {
-                val x = j.toFloat() / steps
-                val t = time * l[4]
-                val y = l[0] + l[1] * (0.7f * sin(2f * PI.toFloat() * l[2] * x + l[5] + t) +
+                val x = -0.5f + 2f * j / steps
+                val t = m.phase * 3.3f * l[4]
+                val y = l[0] + l[1] * swing * (0.7f * sin(2f * PI.toFloat() * l[2] * x + l[5] + t) +
                     0.3f * sin(2f * PI.toFloat() * l[3] * x - l[5] * 1.3f - t * 1.4f))
                 val px = x * size.width
                 val py = y * size.height
                 if (j == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            drawPath(path, brush, alpha = 0.06f, style = Stroke(width = thin * 6f, cap = StrokeCap.Round))
-            drawPath(path, brush, alpha = 0.16f, style = Stroke(width = thin * 2.4f, cap = StrokeCap.Round))
+            if (glow > 0f) drawPath(path, brush, alpha = (0.06f * glow).coerceAtMost(0.2f), style = Stroke(width = thin * (4f + 2f * glow), cap = StrokeCap.Round))
+            drawPath(path, brush, alpha = 0.16f * (0.4f + 0.6f * glow.coerceAtMost(1.5f)), style = Stroke(width = thin * 2.4f, cap = StrokeCap.Round))
             drawPath(path, brush, alpha = 0.8f, style = Stroke(width = thin, cap = StrokeCap.Round))
         }
     }

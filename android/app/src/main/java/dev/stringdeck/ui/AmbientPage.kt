@@ -26,6 +26,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -87,11 +103,15 @@ private const val GIB = 1024.0 * 1024 * 1024
 
 object HomePage {
     var progress by mutableFloatStateOf(0f)
+    /** The ambient page's buttons are showing (in wallpaper-only mode they hide until the screen is touched). */
+    var chrome by mutableStateOf(true)
+    /** Swiping between the pages is off, e.g. while the strings are being dragged into place. */
+    var locked by mutableStateOf(false)
 }
 
-/** Home and, a swipe up below it, the ambient page. Swiping is off while Home's tiles are being arranged. */
+/** Home and, a swipe below it (or beside it), the ambient page. Swiping is off while Home's tiles are being arranged. */
 @Composable
-fun HomePager(editing: Boolean, home: @Composable () -> Unit, ambient: @Composable (goHome: () -> Unit) -> Unit) {
+fun HomePager(editing: Boolean, horizontal: Boolean, home: @Composable () -> Unit, ambient: @Composable (goHome: () -> Unit) -> Unit) {
     var saved by rememberSaveable { mutableStateOf(0) }
     val pager = rememberPagerState(initialPage = saved) { 2 }
     LaunchedEffect(pager) {
@@ -99,45 +119,51 @@ fun HomePager(editing: Boolean, home: @Composable () -> Unit, ambient: @Composab
             HomePage.progress = it.coerceIn(0f, 1f); saved = pager.currentPage
         }
     }
-    DisposableEffect(Unit) { onDispose { HomePage.progress = 0f } }
+    DisposableEffect(Unit) { onDispose { HomePage.progress = 0f; HomePage.chrome = true; HomePage.locked = false } }
     var goHome by remember { mutableStateOf(false) }
     LaunchedEffect(goHome) { if (goHome) { pager.animateScrollToPage(0); goHome = false } }
+    val scroll = !editing && !HomePage.locked
+    val page: @Composable (Int) -> Unit = { p -> if (p == 0) home() else ambient { goHome = true } }
     Box(Modifier.fillMaxSize()) {
-        VerticalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !editing, beyondViewportPageCount = 1) { page ->
-            if (page == 0) home() else ambient { goHome = true }
-        }
-        // Two small dots on the edge say there's a second page.
-        if (!editing) Column(
-            Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            repeat(2) { i ->
-                val on = (pager.currentPage + pager.currentPageOffsetFraction).roundToInt() == i
-                Box(Modifier.size(width = 3.dp, height = if (on) 14.dp else 6.dp).clip(CircleShape)
+        if (horizontal) HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = scroll, beyondViewportPageCount = 1) { page(it) }
+        else VerticalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = scroll, beyondViewportPageCount = 1) { page(it) }
+        // Two small marks on the edge say there's a second page; on a bare wallpaper they go with its buttons.
+        val at = (pager.currentPage + pager.currentPageOffsetFraction).roundToInt()
+        if (!editing && (at == 0 || HomePage.chrome)) {
+            val mark: @Composable (Int) -> Unit = { i ->
+                val on = at == i
+                val long = if (on) 14.dp else 6.dp
+                Box(Modifier.size(width = if (horizontal) long else 3.dp, height = if (horizontal) 3.dp else long).clip(CircleShape)
                     .background(if (on) C.textHi.copy(alpha = 0.8f) else C.textLow.copy(alpha = 0.6f)))
+            }
+            if (horizontal) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(2) { mark(it) }
+            } else Column(Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(2) { mark(it) }
             }
         }
     }
 }
 
-/** The wallpaper behind the whole app while the ambient page shows: a photo, the PC's wallpaper, or slow strings. */
+/** The wallpaper behind the whole app while the ambient page shows: a photo, the PC's wallpaper, slow strings or one colour. */
 @Composable
 fun AmbientBackdrop(a: Ambient, modifier: Modifier) {
     Box(modifier) {
         val pic: ImageBitmap? = a.picture
+        val blur = if (a.blur > 0.5f && Build.VERSION.SDK_INT >= 31) Modifier.blur(a.blur.dp) else Modifier
         when {
-            pic != null -> Image(
-                pic, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().then(
-                    if (a.blur > 0.5f && Build.VERSION.SDK_INT >= 31) Modifier.blur(a.blur.dp) else Modifier),
-            )
-            a.source == "strings" -> StringWallpaper(a.stringSeed, a.stringPalette, a.stringBackground, Modifier.fillMaxSize())
+            pic != null -> Image(pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(blur))
+            a.source == "strings" -> StringWallpaper(a, Modifier.fillMaxSize().then(blur))
+            a.source == "plain" -> Box(Modifier.fillMaxSize().background(StringBackgrounds.getOrNull(a.stringBackground)?.second ?: C.bg))
         }
-        if (a.dim > 0f && (pic != null || a.source == "strings")) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = a.dim)))
+        if (a.dim > 0f && (pic != null || a.source == "strings" || a.source == "plain")) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = a.dim)))
     }
 }
 
-/** The page itself: a big clock, the date, what's playing and one line about the PC, with a Customise button. */
+/**
+ * The page itself: a big clock, the date, what's playing and one line about the PC, with a Customise button.
+ * Any of them can be turned off; with all off the page is just the wallpaper, and its buttons show on a tap.
+ */
 @Composable
 fun AmbientPage(
     a: Ambient, s: Stats?, media: MediaState, art: ImageBitmap?, pcName: String,
@@ -146,36 +172,75 @@ fun AmbientPage(
     var customising by rememberSaveable { mutableStateOf(false) }
     val now = rememberNow()
     val shadow = Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 18f)
+    val strings = a.source == "strings"
     LaunchedEffect(a.source) { if (a.source == "pc" && a.pcWallpaper == null) requestWallpaper() }
-    Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)) {
-        val music = a.showMedia && media.active && media.title.isNotBlank()
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = if (music) 392.dp else 0.dp)) {
-            // The date, small and spaced out, over the clock.
-            Text(DateTimeFormatter.ofPattern("EEEE  ·  d MMMM").format(now).uppercase(),
-                style = T.label.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
-                color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // As big as fits beside the music card: the pixel and LCD digits are wider than the clean ones.
-                val time = clockText(now)
-                val size = minOf(176f, (maxWidth.value - 96f) / (time.length * 0.6f))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
-                    Digits(time, T.display(size, a.digits, weight).copy(shadow = shadow), Color.White, ghost = 0.07f)
-                    // Seconds, small and in the accent: the page is alive without moving anything big.
-                    Digits("%02d".format(now.second), T.display(size * 0.3f, a.digits, weight).copy(shadow = shadow), C.accent, ghost = 0.12f,
-                        modifier = Modifier.padding(start = 16.dp, bottom = (size * 0.06f).dp))
+    // Touches show the buttons for a few seconds when nothing else is on the page.
+    var pokes by remember { mutableIntStateOf(0) }
+    var chrome by remember { mutableStateOf(true) }
+    LaunchedEffect(pokes, a.wallOnly, customising) {
+        chrome = true
+        if (a.wallOnly && !customising) { delay(4000); chrome = false }
+    }
+    // Arriving on the page shows its buttons (and the bar) for a moment too.
+    val arrived = HomePage.progress > 0.99f
+    LaunchedEffect(arrived) { if (arrived) pokes++ }
+    LaunchedEffect(chrome) { HomePage.chrome = chrome }
+    LaunchedEffect(customising) { HomePage.locked = customising && strings }
+    LaunchedEffect(strings) { HomePage.locked = customising && strings }
+    Box(
+        Modifier.fillMaxSize().pointerInput(strings) {
+            // See every touch first (without taking it): it shows the buttons and plucks the strings.
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    if (e.changes.any { it.pressed && !it.previousPressed }) { pokes++; if (strings) StringTouch.pluck() }
                 }
             }
-            if (a.showStats && s != null) Instruments(s, if (music) 3 else 4, shadow, Modifier.padding(start = 4.dp, top = 24.dp))
+        },
+    ) {
+        Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)) {
+            val music = a.showMedia && media.active && media.title.isNotBlank()
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = if (music) 392.dp else 0.dp)) {
+                // The date, small and spaced out, over the clock.
+                if (a.showDate) Text(DateTimeFormatter.ofPattern("EEEE  ·  d MMMM").format(now).uppercase(),
+                    style = T.label.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
+                    color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+                if (a.showClock) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // As big as fits beside the music card: the pixel and LCD digits are wider than the clean ones.
+                    val time = clockText(now)
+                    val size = minOf(176f, (maxWidth.value - 96f) / (time.length * 0.6f))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
+                        Digits(time, T.display(size, a.digits, weight).copy(shadow = shadow), Color.White, ghost = 0.07f)
+                        // Seconds, small and in the accent: the page is alive without moving anything big.
+                        Digits("%02d".format(now.second), T.display(size * 0.3f, a.digits, weight).copy(shadow = shadow), C.accent, ghost = 0.12f,
+                            modifier = Modifier.padding(start = 16.dp, bottom = (size * 0.06f).dp))
+                    }
+                }
+                if (a.showStats && s != null) Instruments(s, if (music) 3 else 4, shadow,
+                    Modifier.padding(start = 4.dp, top = if (a.showClock || a.showDate) 24.dp else 0.dp))
+            }
+            if (music) {
+                MediaPill(media, art, send, Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp))
+            }
         }
-        if (music) {
-            MediaPill(media, art, send, Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp))
+        // Customising: a tap anywhere off the card closes it; dragging moves the strings.
+        if (customising) Box(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { customising = false } }
+                .pointerInput(strings) {
+                    if (strings) detectDragGestures(onDragEnd = { a.saveStringPlace() }, onDragCancel = { a.saveStringPlace() }) { ch, d ->
+                        ch.consume(); a.moveStrings(d.x / size.width, d.y / size.height)
+                    }
+                },
+        )
+        AnimatedVisibility(chrome || customising, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 24.dp), enter = fadeIn(), exit = fadeOut()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton(if (a.swipe == "horizontal") Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.Outlined.KeyboardArrowUp, "Home", onClick = goHome)
+                GlassButton(Icons.Outlined.Palette, "Customise") { customising = !customising }
+            }
         }
-        Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassButton(Icons.Outlined.KeyboardArrowUp, "Home", onClick = goHome)
-            GlassButton(Icons.Outlined.Palette, "Customise") { customising = !customising }
-        }
-        AnimatedVisibility(customising, Modifier.align(Alignment.TopEnd).padding(top = 56.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(customising, Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 24.dp, bottom = 16.dp), enter = fadeIn(), exit = fadeOut()) {
             CustomiseCard(a, pickPhoto, requestWallpaper) { customising = false }
         }
     }
@@ -255,6 +320,7 @@ private fun MediaPill(m: MediaState, art: ImageBitmap?, send: Send, modifier: Mo
 }
 
 /** Wallpaper, veil, blur, clock style and what shows on the page. Kept on this phone. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CustomiseCard(a: Ambient, pickPhoto: (android.net.Uri) -> Unit, requestWallpaper: () -> Unit, close: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(pickPhoto) }
@@ -272,9 +338,10 @@ private fun CustomiseCard(a: Ambient, pickPhoto: (android.net.Uri) -> Unit, requ
             }
         }
         Text("Wallpaper", style = T.label, color = C.textMid)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Choice("Glow", a.source == "aurora") { a.choose("aurora") }
             Choice("Strings", a.source == "strings") { a.choose("strings") }
+            Choice("Plain", a.source == "plain") { a.choose("plain") }
             Choice("Photo", a.source == "photo") {
                 if (a.photo == null || a.source == "photo") picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 else a.choose("photo")
@@ -286,52 +353,164 @@ private fun CustomiseCard(a: Ambient, pickPhoto: (android.net.Uri) -> Unit, requ
             a.source == "pc" && a.pcNote != null -> Text(a.pcNote!!, style = T.label, color = C.warm)
             a.source == "pc" -> Text("Your PC's desktop picture. Tap PC again to refresh it.", style = T.label, color = C.textLow)
             a.source == "strings" -> StringOptions(a)
+            a.source == "plain" -> BackgroundSwatches(a)
         }
         val pictured = a.source != "aurora"
         LabelledSlider("Dim", a.dim / 0.8f * 100f, pictured) { a.changeDim(it / 100f * 0.8f) }
-        if (Build.VERSION.SDK_INT >= 31) LabelledSlider("Blur", a.blur / 24f * 100f, a.picture != null) { a.changeBlur(it / 100f * 24f) }
-        Text("Clock font", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DigitStyles.forEach { (key, name) -> FontChoice(name, key, a.digits == key) { a.changeDigits(key) } }
+        if (Build.VERSION.SDK_INT >= 31) LabelledSlider("Blur", a.blur / 24f * 100f, a.picture != null || a.source == "strings") { a.changeBlur(it / 100f * 24f) }
+
+        Text("Show", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Clock", a.showClock) { a.toggleClock() }
+            Choice("Date", a.showDate) { a.toggleDate() }
+            Choice("Music", a.showMedia) { a.toggleMedia() }
+            Choice("PC stats", a.showStats) { a.toggleStats() }
+            Choice("Wallpaper only", a.wallOnly) { a.wallpaperOnly(!a.wallOnly) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Clock", style = T.label, color = C.textMid)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choice("Thin", a.clock == "thin") { a.changeClock("thin") }
-                    Choice("Bold", a.clock == "bold") { a.changeClock("bold") }
-                }
+        if (a.wallOnly) Text("Only the wallpaper shows. Tap the screen to bring the buttons back.", style = T.label, color = C.textLow)
+        if (a.showClock) {
+            Text("Clock font", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DigitStyles.forEach { (key, name) -> FontChoice(name, key, a.digits == key) { a.changeDigits(key) } }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Show", style = T.label, color = C.textMid)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choice("Music", a.showMedia) { a.toggleMedia() }
-                    Choice("PC stats", a.showStats) { a.toggleStats() }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Clock", style = T.label, color = C.textMid, modifier = Modifier.width(64.dp))
+                Choice("Thin", a.clock == "thin") { a.changeClock("thin") }
+                Choice("Bold", a.clock == "bold") { a.changeClock("bold") }
             }
+        }
+        Text("Get here from Home", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Swipe up", a.swipe != "horizontal") { a.changeSwipe("vertical") }
+            Choice("Swipe sideways", a.swipe == "horizontal") { a.changeSwipe("horizontal") }
         }
     }
 }
 
-/** Strings: shuffle for a new random pattern, then pick the string colours and the background. */
+/** Strings: the pattern, how many, their glow and motion, the colours (or a gradient you make) and the background. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StringOptions(a: Ambient) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Each shuffle weaves a new pattern.", style = T.label, color = C.textLow, modifier = Modifier.weight(1f))
-        Choice("Shuffle", false, Icons.Outlined.Shuffle) { a.shuffleStrings(StringPalettes.size) }
+    val seeded = remember(a.stringSeed) { if (a.stringSeed == 0) 0 else java.util.Random(a.stringSeed.toLong()).nextInt(3) }
+    val style = if (a.stringStyle in 0..2) a.stringStyle else seeded
+    Text("Pattern", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choice("One orb", style == 0) { a.chooseStringStyle(0) }
+        Choice("Two orbs", style == 1) { a.chooseStringStyle(1) }
+        Choice("Waves", style == 2) { a.chooseStringStyle(2) }
+        Choice("Shuffle", false, Icons.Outlined.Shuffle) { a.shuffleStrings(StringPalettes.size + a.gradients.size) }
     }
+    val auto = when (style) { 1 -> 6; 2 -> 7; else -> 6 }
+    val count = if (a.stringCount > 0) a.stringCount else auto
+    LabelledSlider("Strings", (count - 2) / 14f * 100f, true, "$count") { a.changeStringCount(2 + (it / 100f * 14f).roundToInt()) }
+    LabelledSlider("Glow", a.stringGlow / 2f * 100f, true, "${(a.stringGlow * 50).roundToInt()}%") { a.changeStringGlow(it / 100f * 2f) }
+    LabelledSlider("Motion", (a.stringSpeed - 0.2f) / 2.8f * 100f, true, "%.1f×".format(a.stringSpeed)) { a.changeStringSpeed(0.2f + it / 100f * 2.8f) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (a.stringX != 0f || a.stringY != 0f) "Moved. Drag on the screen to move them again."
+            else "Drag on the screen to move the strings.", style = T.label, color = C.textLow, modifier = Modifier.weight(1f))
+        if (a.stringX != 0f || a.stringY != 0f) Choice("Centre", false) { a.centreStrings() }
+    }
+
+    // Colours: the built-in pairs, then the gradients made here, then + to make one.
+    var editing by remember { mutableStateOf<Int?>(null) }     // -1 = a new gradient, else the gradient being changed
     Text("String colours", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         StringPalettes.forEachIndexed { i, p ->
-            Swatch(p.name, a.stringPalette == i, Brush.linearGradient(listOf(p.first, p.second))) { a.chooseStringPalette(i) }
+            Swatch(p.name, a.stringPalette == i, Brush.linearGradient(listOf(p.first, p.second))) { a.chooseStringPalette(i); editing = null }
         }
+        a.gradients.forEachIndexed { i, g ->
+            Swatch("Your gradient ${i + 1}", a.stringPalette == 100 + i, Brush.linearGradient(g.map { Color(it) })) {
+                a.chooseStringPalette(100 + i); editing = null
+            }
+        }
+        AddSwatch { editing = -1 }
     }
+    val mine = (a.stringPalette - 100).takeIf { it in a.gradients.indices }
+    if (mine != null && editing == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choice("Edit gradient", false) { editing = mine }
+        Choice("Delete", false) { a.deleteGradient(mine) }
+    }
+    editing?.let { e ->
+        val start = if (e >= 0) a.gradients.getOrNull(e) else null
+        GradientEditor(start ?: stringColors(a).map { it.toArgb() }, onSave = { a.saveGradient(e.takeIf { it >= 0 }, it); editing = null },
+            onCancel = { editing = null })
+    }
+    BackgroundSwatches(a)
+}
+
+@Composable
+private fun BackgroundSwatches(a: Ambient) {
     Text("Background", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         StringBackgrounds.forEachIndexed { i, (name, color) ->
             // The deck's own background: its dark base with a touch of the accent, so it isn't mistaken for Black.
             val fill = if (color != null) SolidColor(color) else Brush.linearGradient(listOf(C.accent.copy(alpha = 0.55f).compositeOver(C.bg), C.bg))
             Swatch(name, a.stringBackground == i, fill) { a.chooseStringBackground(i) }
+        }
+    }
+}
+
+/** Make a gradient of 2 to 5 colours: tap a colour to change it with the hue strip and the two sliders. */
+@Composable
+private fun GradientEditor(start: List<Int>, onSave: (List<Int>) -> Unit, onCancel: () -> Unit) {
+    val stops = remember(start) {
+        start.map { c -> FloatArray(3).also { android.graphics.Color.colorToHSV(c, it) } }.toMutableStateList()
+    }
+    var at by remember(start) { mutableIntStateOf(0) }
+    val colors = stops.map { Color.hsv(it[0].coerceIn(0f, 359.9f), it[1].coerceIn(0f, 1f), it[2].coerceIn(0f, 1f)) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(C.surfaceHi).border(1.dp, C.line, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(colors)))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            colors.forEachIndexed { i, c -> Swatch("Colour ${i + 1}", i == at, SolidColor(c)) { at = i } }
+            if (stops.size < 5) AddSwatch {
+                stops.add(stops[at].copyOf().also { it[0] = (it[0] + 40f) % 360f }); at = stops.size - 1
+            }
+            Spacer(Modifier.weight(1f))
+            if (stops.size > 2) Choice("Remove", false) { stops.removeAt(at); at = at.coerceAtMost(stops.size - 1) }
+        }
+        val cur = stops[at.coerceIn(0, stops.size - 1)]
+        HueStrip(cur[0]) { h -> stops[at] = cur.copyOf().also { it[0] = h } }
+        LabelledSlider("Colour", cur[1] * 100f, true) { v -> stops[at] = stops[at].copyOf().also { it[1] = v / 100f } }
+        LabelledSlider("Light", (cur[2] - 0.2f) / 0.8f * 100f, true) { v -> stops[at] = stops[at].copyOf().also { it[2] = 0.2f + v / 100f * 0.8f } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Save gradient", true) { onSave(colors.map { it.toArgb() }) }
+            Choice("Cancel", false, onClick = onCancel)
+        }
+    }
+}
+
+/** A rainbow to tap or drag along to pick a hue. */
+@Composable
+private fun HueStrip(hue: Float, onHue: (Float) -> Unit) {
+    val set by rememberUpdatedState(onHue)
+    val rainbow = remember { List(7) { Color.hsv((it * 60f).coerceAtMost(359.9f), 1f, 1f) } }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(rainbow))
+            .pointerInput(Unit) { detectTapGestures { set((it.x / size.width).coerceIn(0f, 1f) * 359.9f) } }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { ch, _ -> ch.consume(); set((ch.position.x / size.width).coerceIn(0f, 1f) * 359.9f) }
+            }
+            .semantics { contentDescription = "Hue" },
+    ) {
+        Box(Modifier.offset(x = (maxWidth - 28.dp) * (hue / 360f) + 4.dp, y = 4.dp).size(28.dp).border(3.dp, Color.White, CircleShape)
+            .padding(3.dp).clip(CircleShape).background(Color.hsv(hue.coerceIn(0f, 359.9f), 1f, 1f)))
+    }
+}
+
+/** The + at the end of a row of swatches. */
+@Composable
+private fun AddSwatch(onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "New gradient", onClick = onClick)
+            .semantics { contentDescription = "New gradient" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(36.dp).border(1.dp, C.line, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = C.textMid, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -387,9 +566,11 @@ internal fun FontChoice(name: String, key: String, on: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun LabelledSlider(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
+private fun LabelledSlider(label: String, value: Float, enabled: Boolean, reading: String? = null, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = T.text, color = if (enabled) C.textMid else C.textLow, modifier = Modifier.width(56.dp))
-        DockSlider(value, onChange, onDone = {}, modifier = Modifier.weight(1f).fillMaxWidth(), enabled = enabled)
+        Text(label, style = T.text, color = if (enabled) C.textMid else C.textLow, modifier = Modifier.width(64.dp))
+        DockSlider(value.coerceIn(0f, 100f), onChange, onDone = {}, modifier = Modifier.weight(1f).fillMaxWidth(), enabled = enabled)
+        if (reading != null) Text(reading, style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textMid, maxLines = 1,
+            modifier = Modifier.padding(start = 8.dp).width(44.dp))
     }
 }
