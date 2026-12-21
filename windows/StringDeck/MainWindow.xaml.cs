@@ -35,6 +35,8 @@ public sealed partial class MainWindow : Window
         _link.StateChanged += UpdateStatus;
         _link.PhonesChanged += UpdateStatus;
         _link.Start(DispatcherQueue);
+        // Closing ends this app only; the agent keeps the phone connected unless you turned that off.
+        AppWindow.Closing += (_, _) => _link.OnAppClosing();
         UpdateStatus();
 
         Nav.SelectedItem = Nav.MenuItems[0];

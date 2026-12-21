@@ -22,10 +22,10 @@ Now Playing: agent -> {"type":"media",...} and {"type":"media_art",...}; client 
   media_seek{pos}, media_skip{by}, media_select{id} (see media.py)
 Assistant: client -> assistant{text, rid}; agent -> {"type":"assistant","rid","heard","say","steps","undo"} (assistant.py).
   key_<name> presses one of the launcher's shortcut keys (key_screenshot, key_snip...).
-Meetings: stats carry "mic" {muted, level} (the PC's default recording devices) and "meeting" {id, app, can, mic_apps,
-  cam_apps}; client -> mic_toggle, meeting{do: mic|cam|share|hand|leave|deafen} (presses the app's shortcut; meeting.py).
+Calls: stats carry "meeting" {id, app, can, mic, cam, hand, mic_apps, cam_apps} (the call on this PC, in any app or browser
+  tab, and its state); client -> meeting{do: mic|cam|share|hand|leave|deafen} presses that call's own button (meeting.py).
 Remote screen: a second connection with role "screen" (see screen.py for its messages).
-Admin (the Windows app, from this PC only) can also: set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code,
+Admin (the Windows app, from this PC only) can also: set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code, quit_agent,
 and receives {"type":"clients","items":[...]} when phones come and go.
 """
 import asyncio
@@ -49,7 +49,7 @@ from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
 VERSION = "0.5.0"
-ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets"}
+ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "String Deck"
 MAX_FILE = 2 * 2**30
@@ -68,7 +68,6 @@ class Agent:
         self.sensors = SensorThread(cfg.get("gpu_polling", True))
         self.stats = Stats(self.sensors)
         self.audio = controls.Audio()
-        self.mic = meeting.Mic()
         self.meetings = meeting.Meetings()
         self.clients: dict = {}  # ws -> Client
         self._failed = {}
@@ -160,7 +159,6 @@ class Agent:
 
     def _stats_text(self) -> str:
         self.last_stats = self.stats.snapshot(self.audio.state())
-        self.last_stats["mic"] = self.mic.state()
         self.last_stats["meeting"] = self.meetings.state()
         return json.dumps(self.last_stats)
 
@@ -183,15 +181,15 @@ class Agent:
         if action == "toggle_mute":
             self.audio.toggle_mute()
             return "Muted" if (self.audio.state() or {}).get("muted") else "Unmuted"
-        if action == "mic_toggle":
-            muted = self.mic.toggle()
-            self._send_all(self._stats_text())  # show it on every phone now, not at the next tick
-            return "Mic muted on the PC" if muted else "Mic on"
+        if action == "quit_agent":  # the Windows app is closing and you asked for the agent to stop with it
+            def stop():
+                config_store.withdraw()
+                os._exit(0)
+            asyncio.get_running_loop().call_later(0.3, stop)
+            return "Stopping the agent"
         if action == "meeting":
             said = await blocking(self.meetings.press, str(args.get("do", "")))
-            await asyncio.sleep(0.6)  # the app needs a moment to let go of the camera or the call
-            self.meetings.state()
-            self._send_all(self._stats_text())
+            self._send_all(self._stats_text())  # the call's new state on every phone now, not at the next tick
             return said
         if action == "brightness":
             msg = await blocking(controls.set_brightness, int(args["level"]))
@@ -652,6 +650,9 @@ class Agent:
         last_accent = 0.0
         while True:
             await asyncio.sleep(self.cfg["dock"]["behavior"]["refreshMs"] / 1000)
+            # Read sensors only while someone is connected, and look for calls only while a phone is.
+            (self.sensors.wanted.set if self.clients else self.sensors.wanted.clear)()
+            self.meetings.set_active(any(c.role == "dock" for c in self.clients.values()))
             if not self.clients:
                 continue
             now = time.monotonic()
@@ -662,7 +663,6 @@ class Agent:
                 self.last_procs = procs
                 self._send_all(json.dumps(procs))
                 self.audio.reset()  # pick up a changed default output device
-                self.mic.reset()
             if now - last_accent >= 5:
                 # Follow the Windows accent colour if the user changes it in Settings.
                 last_accent = now

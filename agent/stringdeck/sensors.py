@@ -44,6 +44,8 @@ class SensorThread(threading.Thread):
         self._acpi = None
         self._wmi = None
         self._tick = 0
+        # Set while someone is connected: with no phone and no app to show the readings, the thread rests.
+        self.wanted = threading.Event()
 
     def run(self):
         import pythoncom
@@ -51,6 +53,7 @@ class SensorThread(threading.Thread):
         pythoncom.CoInitialize()
         self._connect = lambda ns: win32com.client.GetObject(f"winmgmts:{{impersonationLevel=impersonate}}!\\\\.\\{ns}")
         while True:
+            self.wanted.wait()
             try:
                 self._read()
             except Exception as e:  # keep the thread alive whatever a sensor does

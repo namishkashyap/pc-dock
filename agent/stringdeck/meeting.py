@@ -1,14 +1,23 @@
-"""Meetings, the mic and the camera.
+"""Calls on this PC: find the one that is on, read its buttons and press them.
 
-- Which apps are using the mic and the camera right now: Windows records it per app in the registry
-  (CapabilityAccessManager), the same list the privacy icon in the taskbar shows.
-- Which meeting is on: Zoom, Teams, Google Meet (in a browser), Discord or Slack, told apart by which app holds the mic
-  or camera and by its window.
-- The meeting's own buttons (mute, camera, share, raise hand, leave) are its keyboard shortcuts, pressed in its window;
-  the window you were in comes back to the front right after.
-- The PC's mic: mutes the default recording devices, so every app hears silence, in a meeting or not.
+Any call app works the same way: Google Meet, Teams, Zoom, Discord, Slack, Webex and others, in their own app or in a
+browser. Windows' UI Automation lists the buttons of a window with their names ("Turn off microphone", "Leave call",
+"Unmute", "Stop video"...), so the agent:
+- finds a call: a window of a call app (or a browser tab) that has a leave / hang up / disconnect button, or a browser
+  tab that is recording;
+- reads the call's state from those names (mic on or muted, camera on or off, hand up);
+- presses the call's own button, so only that call's mic is muted, never the PC's. Where a button can't be found, the
+  app's keyboard shortcut is pressed in its window instead, and the window you were in comes back to the front.
+Chromium-based apps (Chrome, Edge, Teams, Discord, Slack) list a page's buttons only once something asks for them, so
+the agent asks each such window once.
+
+Also: which apps use the mic and camera right now, from Windows' own record (the taskbar's privacy icon).
+All UI Automation work runs on one thread of its own, and only while a phone is connected.
 """
 import ctypes
+import queue
+import re
+import threading
 import time
 import winreg
 from ctypes import wintypes
@@ -22,23 +31,82 @@ kernel32 = ctypes.windll.kernel32
 
 CTRL, SHIFT, ALT = 0x11, 0x10, 0x12
 
-# The shortcut each app answers to. Leave in Zoom only opens its own "Leave / End meeting" question (Enter there could
-# end it for everyone, so it's left to you); Teams hangs up straight away; Meet has no leave key, so its tab is closed.
-APPS = {
-    "zoom": {"name": "Zoom", "keys": {"mic": (ALT, 0x41), "cam": (ALT, 0x56), "share": (ALT, 0x53), "hand": (ALT, 0x59),
-                                      "leave": (ALT, 0x51)}},
-    "teams": {"name": "Teams", "keys": {"mic": (CTRL, SHIFT, 0x4D), "cam": (CTRL, SHIFT, 0x4F), "share": (CTRL, SHIFT, 0x45),
-                                        "hand": (CTRL, SHIFT, 0x4B), "leave": (CTRL, SHIFT, 0x48)}},
-    "meet": {"name": "Google Meet", "keys": {"mic": (CTRL, 0x44), "cam": (CTRL, 0x45), "hand": (CTRL, ALT, 0x48),
-                                             "leave": (CTRL, 0x57)}},
-    "discord": {"name": "Discord", "keys": {"mic": (CTRL, SHIFT, 0x4D), "deafen": (CTRL, SHIFT, 0x44)}},
-    "slack": {"name": "Slack huddle", "keys": {"mic": (CTRL, SHIFT, 0x20)}},
+# Keyboard shortcuts, for when a button can't be read. Leave in Zoom only opens its own question (Enter there could end
+# the meeting for everyone), so it is left to you; Meet has no leave key.
+KEYS = {
+    "zoom": {"mic": (ALT, 0x41), "cam": (ALT, 0x56), "share": (ALT, 0x53), "hand": (ALT, 0x59), "leave": (ALT, 0x51)},
+    "teams": {"mic": (CTRL, SHIFT, 0x4D), "cam": (CTRL, SHIFT, 0x4F), "share": (CTRL, SHIFT, 0x45), "hand": (CTRL, SHIFT, 0x4B),
+              "leave": (CTRL, SHIFT, 0x48)},
+    "meet": {"mic": (CTRL, 0x44), "cam": (CTRL, 0x45), "hand": (CTRL, ALT, 0x48)},
+    "discord": {"mic": (CTRL, SHIFT, 0x4D), "deafen": (CTRL, SHIFT, 0x44)},
+    "slack": {"mic": (CTRL, SHIFT, 0x20)},
 }
-DONE = {"mic": "Mute toggled in {app}", "cam": "Camera toggled in {app}", "share": "Share opened in {app}",
-        "hand": "Hand toggled in {app}", "deafen": "Deafen toggled in {app}",
-        "leave": "Left the meeting in {app}"}
 
-# Executable (or Store package) -> how people call it.
+BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "comet", "arc", "vivaldi", "chromium", "thorium"}
+CALL_APPS = {"zoom": "zoom", "ms-teams": "teams", "teams": "teams", "msteams": "teams", "discord": "discord", "slack": "slack",
+             "webex": "webex", "ciscocollabhost": "webex", "whatsapp": "whatsapp", "skype": "skype", "telegram": "telegram",
+             "signal": "signal", "ringcentral": "ringcentral", "gotomeeting": "goto"}
+NAMES = {"meet": "Google Meet", "teams": "Teams", "zoom": "Zoom", "discord": "Discord", "slack": "Slack", "webex": "Webex",
+         "whatsapp": "WhatsApp", "skype": "Skype", "telegram": "Telegram", "signal": "Signal", "jitsi": "Jitsi",
+         "whereby": "Whereby", "ringcentral": "RingCentral", "goto": "GoTo Meeting"}
+# Which call a browser tab is, from its title.
+SITES = [("meet", re.compile(r"^Meet\s*[-–—:]|Google Meet|\b[a-z]{3}-[a-z]{4}-[a-z]{3}\b")),
+         ("teams", re.compile(r"Microsoft Teams|\| Teams\b")), ("zoom", re.compile(r"\bZoom\b")),
+         ("discord", re.compile(r"\bDiscord\b")), ("slack", re.compile(r"\bSlack\b|[Hh]uddle")),
+         ("webex", re.compile(r"\bWebex\b")), ("jitsi", re.compile(r"Jitsi")), ("whereby", re.compile(r"Whereby")),
+         ("whatsapp", re.compile(r"WhatsApp")), ("skype", re.compile(r"Skype"))]
+RECORDING = re.compile(r"\b(camera|microphone|mic)\b[^-]*\brecording\b", re.I)
+
+# Button names, lower case, shortcut hints taken off ("Turn off microphone (ctrl + d)" -> "turn off microphone").
+SKIP = re.compile(r"\b(tab|notification|notifications|channel|server|chat|conversation|everyone|all|participant|speaker|sound|"
+                  r"settings|options|thread|dm|user)\b")
+MIC = re.compile(r"^(turn (on|off) (the |your )?(microphone|mic)|turn (microphone|mic) (on|off)|(un)?mute( my| your)?"
+                 r"( audio| mic| microphone)?|microphone|mic)$")
+CAM = re.compile(r"^(turn (on|off) (the |your )?(camera|video)|turn (camera|video) (on|off)|(start|stop)( my| your)? video|camera|video)$")
+SHARE = re.compile(r"^(share( screen| content| your screen| now)?|present( now)?|start sharing|stop sharing|stop presenting|"
+                   r"share screen|screen share)$")
+HAND = re.compile(r"^(raise|lower) (my |your )?hand$|^(raise|lower)$")
+LEAVE = re.compile(r"^(leave( call| meeting| huddle| the call| the meeting)?|hang up|end call|disconnect|leave voice)$")
+DEAFEN = re.compile(r"^(un)?deafen$")
+KINDS = [("leave", LEAVE), ("mic", MIC), ("cam", CAM), ("share", SHARE), ("hand", HAND), ("deafen", DEAFEN)]
+
+
+def clean(name: str) -> str:
+    name = re.sub(r"\s*[(\[].*?[)\]]\s*", " ", name).strip().lower()
+    name = name.split(",")[0].split(" - ")[0].strip()
+    return re.sub(r"\s+", " ", name)
+
+
+def kind_of(name: str):
+    n = clean(name)
+    if not n or len(n) > 40 or SKIP.search(n):
+        return None
+    for kind, rx in KINDS:
+        if rx.match(n):
+            return kind
+    return None
+
+
+def is_on(kind: str, name: str, toggled):
+    """What a button says about now: mic or camera on (True) or off/muted (False), hand raised. None when it doesn't say."""
+    n = clean(name)
+    if kind in ("mic", "cam"):
+        if n.startswith(("turn off", "stop")) or (n.startswith("turn ") and n.endswith(" off")):
+            return True
+        if n.startswith(("turn on", "start", "unmute")) or (n.startswith("turn ") and n.endswith(" on")):
+            return False
+        if n == "mute":  # a plain "Mute" button: a switch that is on means muted; without a switch, the mic is on
+            return True if toggled is None else not toggled
+        if n.startswith("mute"):
+            return True
+        return toggled
+    if kind == "hand":
+        return True if n.startswith("lower") else (False if toggled is None else toggled)
+    return None
+
+
+# ---------- who uses the mic and camera ----------
+
 FRIENDLY = {
     "zoom": "Zoom", "ms-teams": "Teams", "msteams": "Teams", "teams": "Teams", "chrome": "Chrome", "msedge": "Edge",
     "firefox": "Firefox", "brave": "Brave", "opera": "Opera", "comet": "Comet", "arc": "Arc", "discord": "Discord",
@@ -46,7 +114,6 @@ FRIENDLY = {
     "screensketch": "Snipping Tool", "resolve": "DaVinci Resolve", "skype": "Skype", "webex": "Webex",
     "ciscocollabhost": "Webex", "whatsapp": "WhatsApp", "telegram": "Telegram",
 }
-BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "comet", "arc", "vivaldi"}
 
 
 def _short(key_name: str) -> str:
@@ -81,10 +148,8 @@ def in_use(capability: str) -> list[str]:
                             stop = winreg.QueryValueEx(s, "LastUsedTimeStop")[0]
                     except OSError:
                         continue
-                    if start and not stop:
-                        name = _short(sub)
-                        if name not in found:
-                            found.append(name)
+                    if start and not stop and _short(sub) not in found:
+                        found.append(_short(sub))
         except OSError:
             pass
 
@@ -103,12 +168,12 @@ _pid_names: dict[int, str] = {}
 
 def _exe(pid: int) -> str:
     if pid not in _pid_names:
+        if len(_pid_names) > 500:
+            _pid_names.clear()
         try:
             _pid_names[pid] = psutil.Process(pid).name().lower().removesuffix(".exe")
         except psutil.Error:
             _pid_names[pid] = ""
-        if len(_pid_names) > 500:
-            _pid_names.clear()
     return _pid_names[pid]
 
 
@@ -132,74 +197,29 @@ def windows() -> list[tuple[int, str, str]]:
     return out
 
 
-def _find(mic: list[str], cam: list[str]):
-    """The meeting going on, as (app id, window), or None."""
-    using = set(mic) | set(cam)
-    wins = windows()
-    # Zoom shows a "Zoom Meeting" window for the whole call.
-    for hwnd, title, exe in wins:
-        if exe == "zoom" and ("zoom meeting" in title.lower() or "zoom" in using and "zoom workplace" not in title.lower()):
-            return "zoom", hwnd
-    if using & {"msteams", "ms-teams", "teams"}:
-        teams = [(h, t) for h, t, e in wins if e in ("ms-teams", "teams")]
-        for h, t in teams:  # the call's own window, when it has one
-            if "meeting" in t.lower() or "call" in t.lower():
-                return "teams", h
-        if teams:
-            return "teams", teams[0][0]
-    if using & BROWSERS:
-        for hwnd, title, exe in wins:
-            if exe in BROWSERS and (title.startswith("Meet - ") or title.startswith("Meet – ") or "Google Meet" in title):
-                return "meet", hwnd
-    for app in ("discord", "slack"):
-        if app in using:
-            for hwnd, title, exe in wins:
-                if exe == app:
-                    return app, hwnd
+def _children(hwnd, cls: str) -> list[int]:
+    out = []
+    buf = ctypes.create_unicode_buffer(64)
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(child, _):
+        user32.GetClassNameW(child, buf, 64)
+        if buf.value == cls:
+            out.append(child)
+        return True
+
+    user32.EnumChildWindows(hwnd, proc(each), 0)
+    return out
+
+
+def site_of(title: str):
+    for sid, rx in SITES:
+        if rx.search(title):
+            return sid
     return None
 
 
-class Meetings:
-    """Called from the agent's loop; the window search runs at most every 1.5 s."""
-
-    def __init__(self):
-        self._at = 0.0
-        self._state = {"app": None, "id": None, "can": [], "mic_apps": [], "cam_apps": []}
-        self._hwnd = None
-
-    def state(self) -> dict:
-        now = time.monotonic()
-        if now - self._at >= 1.5:
-            self._at = now
-            try:
-                mic, cam = in_use("microphone"), in_use("webcam")
-                hit = _find(mic, cam)
-            except Exception:
-                mic, cam, hit = [], [], None
-            self._hwnd = hit[1] if hit else None
-            app = APPS[hit[0]] if hit else None
-            self._state = {
-                "id": hit[0] if hit else None, "app": app["name"] if app else None,
-                "can": list(app["keys"]) if app else [],
-                "mic_apps": [friendly(a) for a in mic], "cam_apps": [friendly(a) for a in cam],
-            }
-        return self._state
-
-    def press(self, what: str) -> str:
-        self._at = 0.0
-        st = self.state()
-        if not st["id"]:
-            raise RuntimeError("No meeting found on the PC")
-        keys = APPS[st["id"]]["keys"].get(what)
-        if not keys:
-            raise RuntimeError(f"{st['app']} has no shortcut for that")
-        if not press_in(self._hwnd, keys):
-            raise RuntimeError(f"Couldn't bring {st['app']} to the front")
-        self._at = 0.0  # look again soon: the camera or the call may have changed
-        if what == "leave" and st["id"] == "zoom":
-            return "Zoom asks on the PC: choose Leave there"
-        return DONE[what].format(app=st["app"])
-
+# ---------- keyboard fallback ----------
 
 def _to_front(hwnd) -> bool:
     """SetForegroundWindow only works for the process the person last used, so borrow that thread's input for a moment."""
@@ -239,66 +259,284 @@ def press_in(hwnd, keys) -> bool:
     return True
 
 
-# ---------- the PC's mic ----------
+# ---------- the call ----------
 
-class Mic:
-    """Mute for the default recording devices (the one for calls and the one for everything else). One thread only."""
+class Meetings:
+    """Finds the call and presses its buttons on a thread of its own. state() and press() are safe from any thread."""
+
+    IDLE_EVERY, CALL_EVERY = 5.0, 2.5
 
     def __init__(self):
-        self._eps = None
+        self._state = {"id": None, "app": None, "can": [], "mic": None, "cam": None, "hand": None,
+                       "mic_apps": [], "cam_apps": []}
+        self._active = threading.Event()
+        self._jobs: queue.Queue = queue.Queue()
+        self._call = None      # {"id", "hwnd", "exe", "tab": tab name or None}
+        self._poked: set[int] = set()
+        self._thread = None
 
-    def _endpoints(self):
-        if self._eps is None:
-            import comtypes
-            from comtypes import CLSCTX_ALL
-            from pycaw.pycaw import IAudioEndpointVolume
-            from pycaw.utils import CLSID_MMDeviceEnumerator, IMMDeviceEnumerator
-            from ctypes import POINTER, cast
-            en = comtypes.CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, comtypes.CLSCTX_INPROC_SERVER)
-            eps, ids = [], set()
-            for role in (2, 1):  # eCommunications, eMultimedia
-                try:
-                    dev = en.GetDefaultAudioEndpoint(1, role)  # eCapture
-                except Exception:
-                    continue
-                if dev.GetId() in ids:
-                    continue
-                ids.add(dev.GetId())
-                eps.append(cast(dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None), POINTER(IAudioEndpointVolume)))
-            self._eps = eps
-        return self._eps
+    # -- called by the agent --
 
-    def reset(self):
-        self._eps = None  # the levels kept for unmuting stay
+    def set_active(self, on: bool):
+        """Only look for calls while a phone is connected."""
+        if on:
+            self._active.set()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="meetings", daemon=True)
+                self._thread.start()
+        else:
+            self._active.clear()
 
-    def state(self):
+    def state(self) -> dict:
+        return self._state
+
+    def press(self, what: str) -> str:
+        done = threading.Event()
+        box = {}
+        self._jobs.put((what, box, done))
+        self.set_active(True)
+        if not done.wait(12):
+            raise RuntimeError("The PC took too long to answer")
+        if "error" in box:
+            raise RuntimeError(box["error"])
+        return box["said"]
+
+    # -- the thread --
+
+    def _run(self):
+        import comtypes
+        import comtypes.client
         try:
-            eps = self._endpoints()
-            if not eps:
-                return None
-            return {"muted": bool(eps[0].GetMute()), "level": round(eps[0].GetMasterVolumeLevelScalar() * 100)}
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        except OSError:
+            pass  # importing comtypes already set COM up on this thread
+        self.U = comtypes.client.GetModule("UIAutomationCore.dll")
+        self.auto = comtypes.client.CreateObject(self.U.CUIAutomation, interface=self.U.IUIAutomation)
+        U = self.U
+        a = self.auto
+        types = [U.UIA_ButtonControlTypeId, U.UIA_CheckBoxControlTypeId, U.UIA_MenuItemControlTypeId]
+        self._cond = a.CreateOrConditionFromArray([a.CreatePropertyCondition(U.UIA_ControlTypePropertyId, t) for t in types]) \
+            if hasattr(a, "CreateOrConditionFromArray") else None
+        if self._cond is None:
+            c = a.CreatePropertyCondition(U.UIA_ControlTypePropertyId, types[0])
+            for t in types[1:]:
+                c = a.CreateOrCondition(c, a.CreatePropertyCondition(U.UIA_ControlTypePropertyId, t))
+            self._cond = c
+        self._tabcond = a.CreatePropertyCondition(U.UIA_ControlTypePropertyId, U.UIA_TabItemControlTypeId)
+        last = 0.0
+        while True:
+            every = self.CALL_EVERY if self._call else self.IDLE_EVERY
+            try:
+                job = self._jobs.get(timeout=0.25)
+            except queue.Empty:
+                job = None
+            if job:
+                what, box, done = job
+                try:
+                    box["said"] = self._press(what)
+                except Exception as e:
+                    box["error"] = str(e) or "That didn't work"
+                done.set()
+                last = 0.0
+                continue
+            if not self._active.is_set() or time.monotonic() - last < every:
+                continue
+            last = time.monotonic()
+            try:
+                self._look()
+            except Exception as e:
+                print(f"[meeting] {e}")
+
+    def _buttons(self, hwnd):
+        """The window's call buttons: {kind: (element, name, toggled)}."""
+        if hwnd not in self._poked:
+            # Chromium lists a page's controls only after someone asks it: WM_GETOBJECT, OBJID_CLIENT.
+            for child in _children(hwnd, "Chrome_RenderWidgetHostHWND"):
+                user32.SendMessageTimeoutW(child, 0x003D, 0, ctypes.c_long(-4).value, 0x2, 200, None)
+            self._poked.add(hwnd)
+            if len(self._poked) > 200:
+                self._poked.clear()
+            time.sleep(0.3)
+        U = self.U
+        found = {}
+        try:
+            arr = self.auto.ElementFromHandle(hwnd).FindAll(U.TreeScope_Descendants, self._cond)
         except Exception:
-            self._eps = None
-            return None
+            return found
+        for i in range(arr.Length):
+            el = arr.GetElement(i)
+            try:
+                name = el.CurrentName or ""
+                kind = kind_of(name)
+                if not kind or kind in found:
+                    continue
+                toggled = None
+                try:
+                    tp = el.GetCurrentPattern(U.UIA_TogglePatternId)
+                    if tp:
+                        toggled = tp.QueryInterface(U.IUIAutomationTogglePattern).CurrentToggleState == 1
+                except Exception:
+                    pass
+                found[kind] = (el, name, toggled)
+            except Exception:
+                continue
+        return found
 
-    def set_muted(self, muted: bool):
-        # Some drivers drop the level to 0 on mute and bring it back at a default of their own on unmute: keep each
-        # device's level and put it back.
-        eps = self._endpoints()
-        if muted:
-            self._levels = [ep.GetMasterVolumeLevelScalar() for ep in eps]
-        for ep in eps:
-            ep.SetMute(1 if muted else 0, None)
-        if not muted:
-            for ep, level in zip(eps, getattr(self, "_levels", None) or []):
-                if level > 0 and abs(ep.GetMasterVolumeLevelScalar() - level) > 0.005:
-                    ep.SetMasterVolumeLevelScalar(level, None)
-            self._levels = None
+    def _tabs(self, hwnd):
+        """A browser window's tabs: [(element, name, selected)]."""
+        U = self.U
+        out = []
+        try:
+            arr = self.auto.ElementFromHandle(hwnd).FindAll(U.TreeScope_Descendants, self._tabcond)
+        except Exception:
+            return out
+        for i in range(arr.Length):
+            el = arr.GetElement(i)
+            try:
+                sel = False
+                sp = el.GetCurrentPattern(U.UIA_SelectionItemPatternId)
+                if sp:
+                    sel = bool(sp.QueryInterface(U.IUIAutomationSelectionItemPattern).CurrentIsSelected)
+                out.append((el, el.CurrentName or "", sel))
+            except Exception:
+                continue
+        return out
 
-    def toggle(self) -> bool:
-        eps = self._endpoints()
-        if not eps:
-            raise RuntimeError("This PC has no microphone")
-        muted = not bool(eps[0].GetMute())
-        self.set_muted(muted)
-        return muted
+    def _find(self):
+        """The call that's on: (call, buttons) or (None, {})."""
+        wins = windows()
+        # A call's own window first (the app, or the browser tab showing it), front to back.
+        for hwnd, title, exe in wins:
+            app = CALL_APPS.get(exe)
+            site = site_of(title) if exe in BROWSERS else None
+            if not app and not site:
+                continue
+            if exe == "zoom" and re.search(r"Zoom (Meeting|Webinar)", title):
+                return {"id": "zoom", "hwnd": hwnd, "exe": exe, "tab": None}, self._buttons(hwnd)
+            b = self._buttons(hwnd)
+            if "leave" in b:
+                return {"id": app or site, "hwnd": hwnd, "exe": exe, "tab": None}, b
+        # A browser tab that is recording but isn't the one showing.
+        for hwnd, title, exe in wins:
+            if exe not in BROWSERS:
+                continue
+            for el, name, sel in self._tabs(hwnd):
+                if RECORDING.search(name):
+                    if sel:
+                        b = self._buttons(hwnd)
+                        return {"id": site_of(name) or "browser", "hwnd": hwnd, "exe": exe, "tab": None}, b
+                    return {"id": site_of(name) or "browser", "hwnd": hwnd, "exe": exe, "tab": name}, {}
+        return None, {}
+
+    def _publish(self, call, b):
+        try:
+            mic_apps, cam_apps = [friendly(x) for x in in_use("microphone")], [friendly(x) for x in in_use("webcam")]
+        except Exception:
+            mic_apps, cam_apps = [], []
+        if not call:
+            self._state = {"id": None, "app": None, "can": [], "mic": None, "cam": None, "hand": None,
+                           "mic_apps": mic_apps, "cam_apps": cam_apps}
+            return
+        cid = call["id"]
+        name = NAMES.get(cid) or (friendly(call["exe"]) + " call")
+        can = list(b) or list(KEYS.get(cid, {}))
+        if call["tab"]:  # buttons show once the tab is picked; the usual ones are offered
+            can = list(dict.fromkeys(["mic", "cam", "share", "hand", "leave"] + can))
+        on = lambda k: is_on(k, b[k][1], b[k][2]) if k in b else None
+        self._state = {"id": cid, "app": name, "can": [k for k in ("mic", "cam", "share", "hand", "deafen", "leave") if k in can],
+                       "mic": on("mic"), "cam": on("cam"), "hand": on("hand"), "mic_apps": mic_apps, "cam_apps": cam_apps}
+
+    def _look(self):
+        call, b = self._find()
+        self._call = call
+        self._publish(call, b)
+
+    def _invoke(self, el, toggled) -> bool:
+        U = self.U
+        try:
+            ip = el.GetCurrentPattern(U.UIA_InvokePatternId)
+            if ip:
+                ip.QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                return True
+        except Exception:
+            pass
+        try:
+            tp = el.GetCurrentPattern(U.UIA_TogglePatternId)
+            if tp:
+                tp.QueryInterface(U.IUIAutomationTogglePattern).Toggle()
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _invoke_soon(self, el, toggled) -> bool:
+        """Presses on a helper thread: Chrome holds a press until the page has acted (a camera takes seconds to start),
+        and the phone shouldn't wait for that."""
+        box = {}
+
+        def go():
+            import comtypes
+            try:
+                comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            except OSError:
+                pass
+            box["ok"] = self._invoke(el, toggled)
+
+        t = threading.Thread(target=go, daemon=True)
+        t.start()
+        t.join(1.5)
+        return box.get("ok", True)  # still pressing: the app has it
+
+    def _press(self, what: str) -> str:
+        call, b = self._find()
+        if not call:
+            raise RuntimeError("No call found on the PC")
+        cid, hwnd = call["id"], call["hwnd"]
+        name = NAMES.get(cid) or (friendly(call["exe"]) + " call")
+        back = None
+        if call["tab"]:
+            # Show the call's tab for a moment, press, then go back to the tab you were on.
+            tabs = self._tabs(hwnd)
+            back = next((el for el, n, sel in tabs if sel), None)
+            target = next((el for el, n, sel in tabs if n == call["tab"]), None)
+            if target is None:
+                raise RuntimeError(f"Couldn't find the {name} tab")
+            target.GetCurrentPattern(self.U.UIA_SelectionItemPatternId).QueryInterface(
+                self.U.IUIAutomationSelectionItemPattern).Select()
+            time.sleep(0.6)
+            self._poked.discard(hwnd)
+            b = self._buttons(hwnd)
+        before = is_on(what, b[what][1], b[what][2]) if what in b else None
+        try:
+            if what in b and self._invoke_soon(b[what][0], b[what][2]):
+                pass
+            elif what in KEYS.get(cid, {}):
+                if not press_in(hwnd, KEYS[cid][what]):
+                    raise RuntimeError(f"Couldn't reach {name}")
+            else:
+                raise RuntimeError(f"{name} has no {dict(mic='mic', cam='camera', share='share', hand='hand', deafen='deafen', leave='leave').get(what, what)} button here")
+            # The app takes a moment (a camera up to a couple of seconds): wait until its button says the new state.
+            after = {}
+            until = time.monotonic() + 3
+            while time.monotonic() < until:
+                time.sleep(0.3)
+                after = self._buttons(hwnd)
+                if what not in ("mic", "cam", "hand") or before is None or what not in after or \
+                        is_on(what, after[what][1], after[what][2]) != before:
+                    break
+        finally:
+            if back is not None:
+                try:
+                    back.GetCurrentPattern(self.U.UIA_SelectionItemPatternId).QueryInterface(
+                        self.U.IUIAutomationSelectionItemPattern).Select()
+                except Exception:
+                    pass
+        self._look()
+        if what == "leave":
+            return "Zoom asks on the PC: choose Leave there" if cid == "zoom" and "leave" not in b else f"Left the {name} call"
+        if what in ("mic", "cam") and what in after:
+            now_on = is_on(what, after[what][1], after[what][2])
+            if now_on is not None:
+                return f"{'Mic' if what == 'mic' else 'Camera'} {'on' if now_on else ('muted' if what == 'mic' else 'off')} in {name}"
+        return {"mic": f"Mic toggled in {name}", "cam": f"Camera toggled in {name}", "share": f"Share opened in {name}",
+                "hand": f"Hand toggled in {name}", "deafen": f"Deafen toggled in {name}"}.get(what, "Done")

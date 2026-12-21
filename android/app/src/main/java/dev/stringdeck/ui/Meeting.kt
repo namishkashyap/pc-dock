@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CallEnd
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Headset
 import androidx.compose.material.icons.outlined.HeadsetOff
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
@@ -66,42 +65,38 @@ import dev.stringdeck.data.Stats
 import dev.stringdeck.ui.theme.C
 import dev.stringdeck.ui.theme.T
 
-/** Shows in the top bar while a call is on, an app is using the mic or camera, or the PC's mic is muted. */
-fun meetingChipShown(s: Stats?) = s != null && (s.meeting != null || s.micApps.isNotEmpty() || s.camApps.isNotEmpty() || s.micMuted == true)
+/** Shows in the top bar while a call is on in any app or browser tab on the PC. */
+fun meetingChipShown(s: Stats?) = s?.meeting != null
 
 @Composable
 fun MeetingChip(s: Stats?, onClick: () -> Unit) {
-    if (!meetingChipShown(s)) return
-    s!!
-    val muted = s.micMuted == true
+    val m = s?.meeting ?: return
+    val muted = m.mic == false
     val shape = RoundedCornerShape(16.dp)
     val tint = if (muted) C.hot else C.textHi
     Row(
         Modifier.heightIn(min = 36.dp).clip(shape).background(if (muted) C.hot.copy(alpha = 0.16f) else C.surfaceHi)
             .border(1.dp, if (muted) C.hot.copy(alpha = 0.6f) else C.line, shape)
-            .clickable(role = Role.Button, onClickLabel = "Open the meeting controls", onClick = onClick).padding(horizontal = 12.dp),
+            .clickable(role = Role.Button, onClickLabel = "Open the call controls", onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, contentDescription = if (muted) "Mic muted" else "Mic on",
+        Icon(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, contentDescription = if (muted) "Muted" else "Mic on",
             tint = tint, modifier = Modifier.size(18.dp))
-        if (s.camApps.isNotEmpty()) {
+        if (m.cam == true) {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Outlined.Videocam, contentDescription = "Camera on", tint = C.textHi, modifier = Modifier.size(18.dp))
         }
-        val name = s.meeting?.app ?: s.micApps.firstOrNull() ?: s.camApps.firstOrNull()
-        if (name != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(name, style = T.text, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 140.dp))
-        }
+        Spacer(Modifier.width(8.dp))
+        Text(m.app, style = T.text, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 140.dp))
     }
 }
 
 private fun apps(list: List<String>) = if (list.isEmpty()) "nothing" else list.joinToString(", ")
 
 /**
- * The meeting panel: the PC's mic for everything, then the call's own buttons (camera, share, hand, leave) when a meeting
- * app is in a call. Leave needs a hold. A tap outside closes it.
+ * The call panel: the call's own mic, camera, share, hand and leave (a hold), whatever app or browser tab it is in.
+ * Only that call's mic is muted, never the PC's. A tap outside closes it.
  */
 @Composable
 fun MeetingPanel(open: Boolean, s: Stats?, send: Send, seeScreen: () -> Unit, close: () -> Unit) {
@@ -114,7 +109,7 @@ fun MeetingPanel(open: Boolean, s: Stats?, send: Send, seeScreen: () -> Unit, cl
         ) {
             val shape = RoundedCornerShape(20.dp)
             val m = s?.meeting
-            val camOn = m != null && s.camApps.isNotEmpty()
+            val press: (String) -> Unit = { send("meeting", mapOf("do" to it)) }
             Column(
                 Modifier.width(560.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
                     .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(16.dp),
@@ -125,46 +120,51 @@ fun MeetingPanel(open: Boolean, s: Stats?, send: Send, seeScreen: () -> Unit, cl
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (m != null) "${m.app} call" else "No call on the PC", style = T.section, color = C.textHi, maxLines = 1)
-                        Text("Mic: ${apps(s?.micApps.orEmpty())}  ·  Camera: ${apps(s?.camApps.orEmpty())}", style = T.label,
-                            color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (m != null) "The buttons here press the call's own buttons on the PC."
+                             else "Join a call in any app or browser tab and its buttons show up here.",
+                            style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Close", onClick = close),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Close, contentDescription = "Close", tint = C.textMid, modifier = Modifier.size(20.dp))
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val muted = s?.micMuted == true
-                    MeetButton(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (muted) "Mic muted" else "Mic on",
-                        if (s?.micMuted == null) "No mic" else "All apps", alert = muted, enabled = s?.micMuted != null,
-                        modifier = Modifier.weight(1f)) { send("mic_toggle", emptyMap()) }
-                    if (m != null && "cam" in m.can) {
-                        MeetButton(if (camOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff, if (camOn) "Camera on" else "Camera off",
-                            "In ${m.app}", alert = false, on = camOn, modifier = Modifier.weight(1f)) { send("meeting", mapOf("do" to "cam")) }
-                    }
-                    if (m != null && "deafen" in m.can) {
-                        MeetButton(Icons.Outlined.HeadsetOff, "Deafen", "In ${m.app}", modifier = Modifier.weight(1f)) { send("meeting", mapOf("do" to "deafen")) }
-                    }
-                    if (m != null && "share" in m.can) {
-                        MeetButton(Icons.Outlined.PresentToAll, "Share", "Pick on the PC", modifier = Modifier.weight(1f)) { send("meeting", mapOf("do" to "share")) }
-                    }
-                    if (m != null && "hand" in m.can) {
-                        MeetButton(Icons.Outlined.PanTool, "Hand", "Raise / lower", modifier = Modifier.weight(1f)) { send("meeting", mapOf("do" to "hand")) }
+                if (m != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if ("mic" in m.can) {
+                            val muted = m.mic == false
+                            MeetButton(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                                when (m.mic) { true -> "Mic on"; false -> "Muted"; null -> "Mic" },
+                                if (muted) "Tap to unmute" else if (m.mic == true) "Tap to mute" else "Mute / unmute",
+                                alert = muted, modifier = Modifier.weight(1f)) { press("mic") }
+                        }
+                        if ("cam" in m.can) {
+                            MeetButton(if (m.cam == false) Icons.Outlined.VideocamOff else Icons.Outlined.Videocam,
+                                when (m.cam) { true -> "Camera on"; false -> "Camera off"; null -> "Camera" },
+                                if (m.cam == true) "Tap to turn off" else if (m.cam == false) "Tap to turn on" else "On / off",
+                                on = m.cam == true, modifier = Modifier.weight(1f)) { press("cam") }
+                        }
+                        if ("deafen" in m.can) {
+                            MeetButton(Icons.Outlined.HeadsetOff, "Deafen", "Sound off / on", modifier = Modifier.weight(1f)) { press("deafen") }
+                        }
+                        if ("share" in m.can) {
+                            MeetButton(Icons.Outlined.PresentToAll, "Share", "Pick on the PC", modifier = Modifier.weight(1f)) { press("share") }
+                        }
+                        if ("hand" in m.can) {
+                            MeetButton(Icons.Outlined.PanTool, if (m.hand == true) "Hand up" else "Hand",
+                                if (m.hand == true) "Tap to lower" else "Raise / lower", on = m.hand == true,
+                                modifier = Modifier.weight(1f)) { press("hand") }
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (m != null && "mic" in m.can) {
-                        ActionTile(Icons.Outlined.Headset, "Mute in ${m.app}", { send("meeting", mapOf("do" to "mic")) }, Modifier.weight(1f))
-                    }
                     ActionTile(Icons.Outlined.ScreenShare, "See the PC screen", seeScreen, Modifier.weight(1f))
                     if (m != null && "leave" in m.can) {
-                        HoldButton(Icons.Outlined.CallEnd, "Leave", { send("meeting", mapOf("do" to "leave")) }, Modifier.weight(1f))
+                        HoldButton(Icons.Outlined.CallEnd, "Leave the call", { press("leave") }, Modifier.weight(1f))
                     }
                 }
-                if (m == null) {
-                    Text("Join a call in Zoom, Teams, Google Meet, Discord or Slack and its buttons show up here. The mic switch works anytime.",
-                        style = T.label, color = C.textLow)
-                }
+                Text("Using the mic: ${apps(s?.micApps.orEmpty())}  ·  Camera: ${apps(s?.camApps.orEmpty())}",
+                    style = T.label, color = C.textLow, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -204,16 +204,19 @@ private fun MeetButton(icon: ImageVector, label: String, hint: String, modifier:
     }
 }
 
-/** For the Controls page: the PC's mic, who is using the mic and camera, and the way into the meeting panel. */
+/** For the Controls page: the call on the PC (its mic and the way into the call panel), and who uses the mic and camera. */
 @Composable
 fun MicCard(s: Stats?, send: Send, openMeeting: () -> Unit, modifier: Modifier = Modifier) {
+    val m = s?.meeting
     Card(modifier) {
-        SectionTitle("Mic and camera")
+        SectionTitle(if (m != null) "${m.app} call" else "Calls")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val muted = s?.micMuted == true
-            ActionTile(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (muted) "Unmute mic" else "Mute mic",
-                { send("mic_toggle", emptyMap()) }, Modifier.weight(1f), toggled = muted, enabled = s?.micMuted != null, stacked = true)
-            ActionTile(Icons.Outlined.Groups, s?.meeting?.let { "${it.app} call" } ?: "Meeting", openMeeting, Modifier.weight(1f), stacked = true)
+            if (m != null && "mic" in m.can) {
+                val muted = m.mic == false
+                ActionTile(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (muted) "Unmute" else "Mute",
+                    { send("meeting", mapOf("do" to "mic")) }, Modifier.weight(1f), toggled = muted, stacked = true)
+            }
+            ActionTile(Icons.Outlined.Groups, if (m != null) "Call controls" else "No call now", openMeeting, Modifier.weight(1f), stacked = true)
         }
         Spacer(Modifier.height(8.dp))
         Text("Using the mic: ${apps(s?.micApps.orEmpty())}", style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)

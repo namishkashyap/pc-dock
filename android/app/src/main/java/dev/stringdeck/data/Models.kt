@@ -110,20 +110,23 @@ data class Stats(
     val battery: Int?, val plugged: Boolean?,
     val uptime: Long, val tempSource: String?,
     val brightness: Int?, val volume: Int?, val muted: Boolean?,
-    /** The PC's mic (its default recording devices): null if it has none or the agent is older. */
-    val micMuted: Boolean? = null,
     /** Apps using the mic and the camera right now, as Windows sees it. */
     val micApps: List<String> = emptyList(), val camApps: List<String> = emptyList(),
     val meeting: Meeting? = null,
 )
 
-/** A call going on in a meeting app on the PC, and which of its buttons the phone can press. */
-data class Meeting(val id: String, val app: String, val can: Set<String>)
+/**
+ * The call on the PC (any app or browser tab), which of its buttons the phone can press, and what its buttons say now:
+ * [mic] and [cam] true when on, false when muted / off, null when the PC can't tell.
+ */
+data class Meeting(val id: String, val app: String, val can: Set<String>, val mic: Boolean?, val cam: Boolean?, val hand: Boolean?)
 
 data class Proc(val pid: Int, val name: String, val cpu: Double, val mem: Double)
 
 internal fun JSONObject.dbl(k: String): Double? =
     if (!has(k) || isNull(k)) null else optDouble(k).takeUnless { it.isNaN() }
+
+internal fun JSONObject.bool(k: String): Boolean? = if (!has(k) || isNull(k)) null else optBoolean(k)
 
 internal fun JSONObject.strings(k: String): List<String> =
     optJSONArray(k)?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList()
@@ -161,11 +164,11 @@ internal fun parseStats(j: JSONObject): Stats {
         uptime = j.optLong("uptime"), tempSource = if (j.isNull("temp_source")) null else j.optString("temp_source"),
         brightness = j.dbl("brightness")?.toInt(),
         volume = audio?.dbl("volume")?.toInt(), muted = audio?.optBoolean("muted"),
-        micMuted = j.obj("mic")?.optBoolean("muted"),
         micApps = j.obj("meeting")?.strings("mic_apps") ?: emptyList(),
         camApps = j.obj("meeting")?.strings("cam_apps") ?: emptyList(),
         meeting = j.obj("meeting")?.let { m ->
-            if (m.isNull("id")) null else Meeting(m.optString("id"), m.optString("app"), m.strings("can").toSet())
+            if (m.isNull("id")) null else Meeting(m.optString("id"), m.optString("app"), m.strings("can").toSet(),
+                m.bool("mic"), m.bool("cam"), m.bool("hand"))
         },
     )
 }

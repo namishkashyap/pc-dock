@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -91,8 +92,7 @@ public sealed class AgentLink
     {
         if (!IsAgentDir(dir)) return false;
         AgentDir = dir;
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, new JsonObject { ["agentDir"] = dir }.ToJsonString());
+        WriteSetting("agentDir", dir);
         _startedAgent = false;
         return true;
     }
@@ -147,7 +147,9 @@ public sealed class AgentLink
         {
             if (File.Exists(PythonW))
             {
-                Process.Start(new ProcessStartInfo(PythonW!, "run.py") { WorkingDirectory = AgentDir, UseShellExecute = false, CreateNoWindow = true });
+                // Outside this app's job, so closing the app doesn't take the agent (and the phone's connection) with it.
+                if (!StartOutsideJob(PythonW!, "run.py", AgentDir))
+                    Process.Start(new ProcessStartInfo(PythonW!, "run.py") { WorkingDirectory = AgentDir, UseShellExecute = false, CreateNoWindow = true });
             }
             else
             {
@@ -162,6 +164,82 @@ public sealed class AgentLink
             LastError = e.Message;
             return false;
         }
+    }
+
+    // Windows runs this app and what it starts in one job, and ends them together when the app closes.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo
+    {
+        public int cb;
+        public string? lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInformation { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string? app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env,
+                                      string? dir, ref StartupInfo si, out ProcessInformation pi);
+
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr h);
+
+    static bool StartOutsideJob(string exe, string args, string dir)
+    {
+        const uint NoWindow = 0x08000000, BreakawayFromJob = 0x01000000, NewProcessGroup = 0x200;
+        var si = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
+        if (CreateProcessW(exe, new StringBuilder($"\"{exe}\" {args}"), IntPtr.Zero, IntPtr.Zero, false,
+                           NoWindow | BreakawayFromJob | NewProcessGroup, IntPtr.Zero, dir, ref si, out var pi))
+        {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return true;
+        }
+        // The job doesn't let its processes break away: have Windows (WMI) start the agent, which puts it outside.
+        try
+        {
+            string Q(string s) => s.Replace("'", "''");
+            var script = $"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='\"{Q(exe)}\" {Q(args)}'; CurrentDirectory='{Q(dir)}'}}; exit $r.ReturnValue";
+            var ps = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            using var p = Process.Start(new ProcessStartInfo(ps, "-NoProfile -NonInteractive -EncodedCommand " +
+                Convert.ToBase64String(Encoding.Unicode.GetBytes(script))) { UseShellExecute = false, CreateNoWindow = true });
+            if (p == null || !p.WaitForExit(20000)) return false;
+            return p.ExitCode == 0;
+        }
+        catch { return false; }
+    }
+
+    // ------------------------------------------------------------------ app settings (app.json)
+
+    static JsonObject ReadSettings()
+    {
+        try { return File.Exists(SettingsPath) ? JsonNode.Parse(File.ReadAllText(SettingsPath)) as JsonObject ?? new() : new(); }
+        catch { return new(); }
+    }
+
+    static void WriteSetting(string key, JsonNode? value)
+    {
+        var all = ReadSettings();
+        all[key] = value;
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        File.WriteAllText(SettingsPath, all.ToJsonString());
+    }
+
+    /// <summary>Closing the window leaves the agent running, so the phone stays connected. On unless you turn it off.</summary>
+    public bool KeepAgentOnClose
+    {
+        get => ReadSettings()["keepAgent"]?.GetValue<bool>() ?? true;
+        set => WriteSetting("keepAgent", value);
+    }
+
+    /// <summary>Called as the window closes: stops the agent only if you asked for that.</summary>
+    public void OnAppClosing()
+    {
+        if (KeepAgentOnClose || State != LinkState.Live) return;
+        try { Task.Run(() => Command("quit_agent")).Wait(800); } catch { }
     }
 
     // ------------------------------------------------------------------ start with Windows

@@ -70,6 +70,11 @@
                 <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7E8;" /></tk:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="AutostartToggle" Toggled="OnAutostart" />
             </tk:SettingsCard>
+            <tk:SettingsCard Header="Keep the phone connected when I close this window"
+                             Description="The agent stays on in the background: about 50 MB of memory and next to no CPU, and it rests while no phone is connected. Off: closing this window stops it too.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8A7;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="KeepToggle" Toggled="OnKeep" />
+            </tk:SettingsCard>
             <tk:SettingsCard x:Name="AgentFolderCard" Header="Agent folder">
                 <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8B7;" /></tk:SettingsCard.HeaderIcon>
                 <Button Content="Open folder" Click="OnOpenFolder" />

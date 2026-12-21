@@ -47,6 +47,7 @@ public sealed partial class BehaviorPage : Page
             ? "Your phone can connect without you opening this app first."
             : "Available after the agent has run once.";
         AutostartToggle.IsOn = _link.StartsWithWindows;
+        KeepToggle.IsOn = _link.KeepAgentOnClose;
         AgentFolderCard.Description = _link.AgentDir ?? "Not found";
         _loading = false;
     }
@@ -86,6 +87,11 @@ public sealed partial class BehaviorPage : Page
     void OnBurnIn(object sender, RoutedEventArgs e)
     {
         if (!_loading) _link.Set("behavior", "burnInShift", BurnInToggle.IsOn);
+    }
+
+    void OnKeep(object sender, RoutedEventArgs e)
+    {
+        if (!_loading) _link.KeepAgentOnClose = KeepToggle.IsOn;
     }
 
     void OnAutostart(object sender, RoutedEventArgs e)
