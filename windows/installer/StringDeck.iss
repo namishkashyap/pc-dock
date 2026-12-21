@@ -51,12 +51,34 @@ Name: "{autodesktop}\String Deck"; Filename: "{app}\StringDeck.exe"; Tasks: desk
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "String Deck agent"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\StringDeck.exe"; Description: "{cm:LaunchProgram,String Deck}"; Flags: nowait postinstall skipifsilent
+; Also after a silent update, so the agent stopped for it comes back.
+Filename: "{app}\StringDeck.exe"; Description: "{cm:LaunchProgram,String Deck}"; Flags: nowait postinstall
 
 [UninstallRun]
 ; Stop this install's own app and agent (only programs running from its folder) so their files can be removed.
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process StringDeck,pythonw,python -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' }} | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "StopAgent"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{app}\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden; RunOnceId: "StopAgent"
 
 [UninstallDelete]
 ; What the agent made while it ran: its settings (pairing code, paired phones), log and caches.
 Type: filesandordirs; Name: "{app}\agent"
+
+[Code]
+// An update replaces the agent's Python, which the running agent holds open (it has no window, so Windows'
+// "close applications" can't ask it to quit): stop this install's own app and agent first, nothing else.
+// Win32_Process gives the full path even to Setup's 32-bit PowerShell, which Get-Process doesn't.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  Log('Stopping String Deck running from ' + ExpandConstant('{app}'));
+  if DirExists(ExpandConstant('{app}')) then
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | ' +
+      'Where-Object { $_.ExecutablePath -like ''' + ExpandConstant('{app}') + '\*'' } | ' +
+      'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Milliseconds 500"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Log('Could not run PowerShell: ' + SysErrorMessage(Code))
+    else
+      Log('Stopped, PowerShell exit code ' + IntToStr(Code));
+end;

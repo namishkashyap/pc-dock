@@ -300,14 +300,10 @@ public sealed class PhonePreview : UserControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var pages = _link.List("layout", "pages");
-        // The same tabs, in the same order, as the phone: Home, Screen, Focus and More are always there.
-        var labels = new List<string> { "Home", "Screen" };
-        foreach (var (id, label) in new[] { ("apps", "Apps"), ("controls", "Controls"), ("focus", "Focus"), ("clipboard", "Clipboard") })
-            if (id == "focus" || pages.Contains(id)) labels.Add(label);
-        labels.Add("More");
-        foreach (var label in labels)
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        // As on the phone: Home and Focus, then a More button whose menu holds Screen, Apps, Controls, Clipboard,
+        // Processes and PCs.
+        foreach (var label in new[] { "Home", "Focus" })
         {
             bool sel = label == "Home";
             tabs.Children.Add(new Border
@@ -318,14 +314,25 @@ public sealed class PhonePreview : UserControl
                 Background = sel ? B("accent") : null,
             });
         }
+        var more = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        more.Children.Add(Icon("\uF0E2", 15, B("textMuted")));
+        more.Children.Add(Txt("More", 15, "textMuted"));
+        more.Children.Add(Icon("\uE70D", 11, B("textMuted")));
+        tabs.Children.Add(new Border
+        {
+            Child = more,
+            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(14, 9, 14, 9),
+            CornerRadius = new CornerRadius(14),
+            BorderThickness = new Thickness(1),
+            BorderBrush = B("line"),
+        });
         row.Children.Add(tabs);
 
         var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         bool live = _link.State == LinkState.Live;
+        // The PC's name and ping live in the phone's More menu now; the bar keeps a status dot.
         status.Children.Add(new Ellipse { Width = 9, Height = 9, Fill = B(live ? "accent2" : "warm"), VerticalAlignment = VerticalAlignment.Center });
-        var name = Txt(live ? PcName : "Offline", 15, "text");
-        name.MaxWidth = 150;
-        status.Children.Add(name);
         if (_link.Bool("layout", "showClock", true))
         {
             var clock = Txt(DateTime.Now.ToString(ClockFormat, CultureInfo.InvariantCulture), 26, "text", true, Numbers);
