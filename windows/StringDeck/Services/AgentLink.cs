@@ -63,6 +63,9 @@ public sealed class AgentLink
     {
         var env = Environment.GetEnvironmentVariable("STRINGDECK_AGENT");
         if (IsAgentDir(env)) return env;
+        // Installed: the agent and its own Python sit next to the app, and win over a folder picked earlier.
+        var bundled = Path.Combine(AppContext.BaseDirectory, "agent");
+        if (IsAgentDir(bundled) && File.Exists(Path.Combine(bundled, "python", "pythonw.exe"))) return bundled;
         try
         {
             if (File.Exists(SettingsPath))
@@ -108,7 +111,10 @@ public sealed class AgentLink
         catch { return false; }
     }
 
-    string? PythonW => AgentDir == null ? null : Path.Combine(AgentDir, ".venv", "Scripts", "pythonw.exe");
+    // The installer brings its own Python in agent\python; a copy of the repo uses the .venv that start-agent.bat makes.
+    string? PythonW => AgentDir == null ? null
+        : File.Exists(Path.Combine(AgentDir, "python", "pythonw.exe")) ? Path.Combine(AgentDir, "python", "pythonw.exe")
+        : Path.Combine(AgentDir, ".venv", "Scripts", "pythonw.exe");
 
     /// <summary>Starts the agent without a console window (or runs its setup script the first time).</summary>
     public bool StartAgent()

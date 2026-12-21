@@ -27,3 +27,6 @@ windows/**/obj/
 # Agent log when started without a console
 agent/agent.log
 windows/publish/
+
+# Installer downloads (embeddable Python, Inno Setup)
+windows/tools/.cache/

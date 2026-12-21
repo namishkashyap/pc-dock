@@ -68,12 +68,13 @@ logs every session and turns the hours into a CSV you can invoice from.
 
 ## Quick start
 
-### 1. On the PC (Windows 10 version 2004 or later, Python 3.10+ on PATH)
+### 1. On the PC (Windows 10 version 2004 or later, 64-bit)
 
-Download `StringDeck-windows-x64.zip` from [Releases](../../releases), unzip it anywhere and run **StringDeck.exe**.
-The first time, it sets up the agent's Python environment in a window (a minute or so). After that the
-agent runs in the background, and the app's **Overview** shows the pairing code and the PC's address.
+Download `StringDeck-Setup-<version>.exe` from [Releases](../../releases) and run it. It installs for your user
+only (no admin prompt) and brings the agent with its own Python, so nothing else is needed. String Deck then runs
+the agent in the background, and its **Overview** shows the pairing code and the PC's address.
 When Windows Firewall asks, allow **private networks** so the phone can reach the PC over Wi-Fi.
+Remote screen also needs [ffmpeg](https://ffmpeg.org) on the PATH (`winget install Gyan.FFmpeg`).
 
 Without the Windows app, you can run just the agent:
 
@@ -91,7 +92,7 @@ Without it, the dock shows CPU load instead, plus GPU temperature on NVIDIA card
 ### 2. On the phone
 
 Install the APK from [Releases](../../releases) (or build it, below), open **String Deck**, pick your PC from the
-list and enter the pairing code.
+list and choose **Yes** in the question that appears on the PC, or enter the pairing code.
 
 **Over USB instead of Wi-Fi:** with USB debugging on, run `adb reverse tcp:8765 tcp:8765` on the PC, then tap
 "Use the USB cable instead" in the app.
@@ -154,6 +155,10 @@ dotnet build -c Debug -p:Platform=x64
 
 Run from the repository, it finds `agent\` by itself. `StringDeck.exe --page appearance` opens straight on a page.
 
+**Installer:** `powershell -ExecutionPolicy Bypass -File windows\tools\make-installer.ps1` publishes the app, adds
+the agent with the embeddable Python and its packages, and packs `windows\publish\StringDeck-Setup-<version>.exe`
+with Inno Setup (both downloaded on the first run; needs Python 3.13 and the .NET SDK).
+
 ## Design
 
 Both apps follow Microsoft's Fluent 2 design system: neutral surfaces, the accent only for selection and
@@ -176,7 +181,6 @@ commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assista
 - "Play on PC" for links and phone videos, and watching PC videos on the phone
 - Profiles that switch keys with the app in front on the PC
 - Linux and macOS agents
-- An installer, and the agent bundled without needing Python
 
 ## License
 
