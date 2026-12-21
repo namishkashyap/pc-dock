@@ -122,6 +122,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val notice by vm.notice.collectAsStateWithLifecycle()
     val found by vm.found.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
+    val pairing by vm.pairing.collectAsStateWithLifecycle()
     val launcher by vm.launcher.collectAsStateWithLifecycle()
     val icons by vm.icons.collectAsStateWithLifecycle()
     val installed by vm.installed.collectAsStateWithLifecycle()
@@ -215,7 +216,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         }
         if (pc == null) {
             Box(Modifier.padding(safe.padding)) {
-                ConnectScreen(conn, found, searching, vm.savedHost, vm.savedPort, vm::discover, vm::connect)
+                ConnectScreen(conn, found, searching, vm.savedHost, vm.savedPort, vm::discover, vm::connect, vm::askToPair)
             }
         } else {
             val live = conn is Conn.Live
@@ -244,7 +245,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                                 when (s) {
                                     MoreSection.Processes -> ProcessesScreen(procs, send)
                                     MoreSection.Pcs -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
-                                        vm::discover, vm::ping, vm::switchTo, vm::wake, { vm.disconnect(false) }, vm::forgetPc)
+                                        vm::discover, vm::ping, vm::switchTo, vm::wake, { vm.disconnect(false) }, vm::askToPair, vm::forgetPc)
                                 }
                             }
                         }
@@ -303,6 +304,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                 listen = listen, stop = vm::stopListening, ask = vm::ask, undo = vm::undoAssistant,
                 close = vm::closeAssistant, setSpeak = vm::setSpeakReplies))
         }
+        PairDialog(pairing, { pairing?.let { vm.askToPair(it.pc) } }, vm::cancelPair)
         // The focus screen covers everything, the PC or no PC.
         if (focus.fullScreen) FocusMode(focus, safe)
         if (dimmer.dimmed) Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.6f)))

@@ -113,13 +113,13 @@ fun StringWallpaper(a: Ambient, modifier: Modifier) {
                 }
                 2 -> Waves(seed, colors, count, a.stringGlow, a.stringSpeed, kick.value, Modifier.fillMaxSize())
                 else -> {
-                    // One orb: in the middle for the original look, otherwise a little to one side and its own size.
+                    // One orb in the middle of the screen, filling its height; the seed picks its size and how many strings.
                     val at = remember(seed) {
-                        if (seed == 0) floatArrayOf(0.5f, 0.5f, 0.95f, 6f)
-                        else floatArrayOf(listOf(0.35f, 0.5f, 0.65f)[r.nextInt(3)], 0.45f + r.nextFloat() * 0.1f, 0.8f + r.nextFloat() * 0.3f, (4 + r.nextInt(5)).toFloat())
+                        if (seed == 0) floatArrayOf(0.5f, 0.5f, 1.05f, 6f)
+                        else floatArrayOf(0.5f.also { r.nextInt(3) }, 0.5f.also { r.nextFloat() }, 1f + r.nextFloat() * 0.2f, (4 + r.nextInt(5)).toFloat())
                     }
                     Glow(colors[0], at[0], at[1], a.stringGlow)
-                    PlacedOrb(w, h, at[0], at[1], minOf(h * at[2], w * 0.6f), colors, seed,
+                    PlacedOrb(w, h, at[0], at[1], minOf(h * at[2], w * 0.7f), colors, seed,
                         if (count > 0) count else at[3].toInt(), a, energy)
                 }
             }
@@ -154,8 +154,9 @@ private fun Waves(seed: Int, colors: List<Color>, count: Int, glow: Float, speed
         val r = java.util.Random(seed.toLong() * 31 + 7)
         val picked = 5 + r.nextInt(5)
         val n = if (count > 0) count else picked
-        val centre = 0.35f + r.nextFloat() * 0.3f
-        val spread = 0.12f + r.nextFloat() * 0.18f
+        // Centred on the screen and spread over nearly all its height (the seed still picks how wide).
+        val centre = 0.5f.also { r.nextFloat() }
+        val spread = 0.3f + r.nextFloat() * 0.08f
         List(n) { i ->
             val k = if (n == 1) 0.5f else i.toFloat() / (n - 1)
             floatArrayOf(

@@ -66,6 +66,7 @@ fun PcsScreen(
     switchTo: (SavedPc) -> Unit,
     wake: (SavedPc) -> Unit,
     pairNew: () -> Unit,
+    askToPair: (Found) -> Unit,
     forget: (String) -> Unit,
 ) {
     LaunchedEffect(Unit) { search() }
@@ -116,11 +117,11 @@ fun PcsScreen(
             }
             Spacer(Modifier.height(8.dp))
             val rows = buildList {
-                saved.forEach { p -> add(PcRow(p.name, p.host, p, found.any { it.host == p.host }, p.host == host)) }
-                found.filter { f -> saved.none { it.host == f.host } }.forEach { f -> add(PcRow(f.name, f.host, null, true, false)) }
+                saved.forEach { p -> add(PcRow(p.name, p.host, p, found.firstOrNull { it.host == p.host }, p.host == host)) }
+                found.filter { f -> saved.none { it.host == f.host } }.forEach { f -> add(PcRow(f.name, f.host, null, f, false)) }
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(rows, key = { it.host }) { r -> PcListRow(r, live, switchTo, wake, pairNew, forget) }
+                items(rows, key = { it.host }) { r -> PcListRow(r, live, switchTo, wake, { r.found?.takeIf { it.canAsk }?.let(askToPair) ?: pairNew() }, forget) }
             }
             Spacer(Modifier.height(8.dp))
             Text("To wake a PC that sleeps, turn on Wake-on-LAN in its network adapter settings (and in the BIOS for a desktop).",
@@ -129,7 +130,9 @@ fun PcsScreen(
     }
 }
 
-private data class PcRow(val name: String, val host: String, val saved: SavedPc?, val onNetwork: Boolean, val current: Boolean)
+private data class PcRow(val name: String, val host: String, val saved: SavedPc?, val found: Found?, val current: Boolean) {
+    val onNetwork get() = found != null
+}
 
 @Composable
 private fun PcListRow(r: PcRow, live: Boolean, switchTo: (SavedPc) -> Unit, wake: (SavedPc) -> Unit, pairNew: () -> Unit, forget: (String) -> Unit) {

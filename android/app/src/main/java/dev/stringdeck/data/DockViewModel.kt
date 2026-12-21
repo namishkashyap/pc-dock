@@ -49,7 +49,11 @@ sealed interface Conn {
 }
 
 data class Notice(val id: Long, val text: String, val ok: Boolean, val undoAction: String? = null, val undoLabel: String? = null)
-data class Found(val name: String, val host: String, val port: Int)
+/** A PC that answered on this network. [canAsk]: its agent takes pairing requests, so no code needs typing. */
+data class Found(val name: String, val host: String, val port: Int, val canAsk: Boolean = false)
+
+/** A pairing request on its way: [match] once the PC is asking (the same digits show on both screens), [error] if it failed. */
+data class PairAsk(val pc: Found, val match: String? = null, val error: String? = null)
 data class Transfer(val name: String, val sent: Long, val total: Long, val index: Int, val count: Int)
 
 private const val HISTORY = 90
@@ -79,6 +83,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val notice = MutableStateFlow<Notice?>(null)
     val found = MutableStateFlow<List<Found>>(emptyList())
     val searching = MutableStateFlow(false)
+    val pairing = MutableStateFlow<PairAsk?>(null)
+    private var pairSocket: WebSocket? = null
     val busy = MutableStateFlow<Set<String>>(emptySet())
     val launcher = MutableStateFlow<List<LauncherItem>>(emptyList())
     val icons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
@@ -243,7 +249,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             "denied" -> {
                 wantConnected = false
                 ws?.close(1000, null)
-                conn.value = Conn.Failed("That pairing code didn't match. Check the code in the agent window on your PC.", wrongCode = true)
+                conn.value = if (savedCode.length == 32) Conn.Failed("This PC no longer knows this phone. Pair it again.")
+                else Conn.Failed("That pairing code didn't match. Check the code in the agent window on your PC.", wrongCode = true)
             }
             "stats" -> {
                 val s = parseStats(j)
@@ -571,6 +578,63 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         notice.update { if (it?.id == id) null else it }
     }
 
+    // ---------- pairing by asking ----------
+
+    /** Asks [pc] to let this phone in: the PC shows a Yes/No question; a Yes sends back this phone's own key. */
+    fun askToPair(pc: Found) {
+        pairSocket?.cancel()
+        pairing.value = PairAsk(pc)
+        val ctx = getApplication<Application>()
+        val phone = runCatching { android.provider.Settings.Global.getString(ctx.contentResolver, "device_name") }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+        val request = Request.Builder().url("ws://${pc.host}:${pc.port}").build()
+        var socket: WebSocket? = null
+        socket = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(JSONObject().put("type", "pair_request").put("name", phone).put("app", "stringdeck-android/0.6").toString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (webSocket !== pairSocket) return
+                val j = runCatching { JSONObject(text) }.getOrNull() ?: return
+                when (j.optString("type")) {
+                    "pair_wait" -> pairing.update { it?.copy(match = j.optString("match")) }
+                    "paired" -> {
+                        pairSocket = null
+                        webSocket.close(1000, null)
+                        pairing.value = null
+                        viewModelScope.launch(Dispatchers.Main) {
+                            launcher.value = emptyList()
+                            clips.value = emptyList()
+                            connect(pc.host, pc.port, j.optString("key"))
+                        }
+                    }
+                    "denied" -> failPair(webSocket, j.optString("reason").ifBlank { "The PC said no." })
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                failPair(webSocket, "Couldn't reach ${pc.name}. Check that String Deck is running on it.")
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
+                failPair(webSocket, "${pc.name} closed the connection. Try again.")
+        })
+        pairSocket = socket
+    }
+
+    private fun failPair(webSocket: WebSocket, reason: String) {
+        if (webSocket !== pairSocket) return
+        pairSocket = null
+        webSocket.cancel()
+        pairing.update { it?.copy(error = reason) }
+    }
+
+    fun cancelPair() {
+        pairSocket?.cancel()
+        pairSocket = null
+        pairing.value = null
+    }
+
     // ---------- discovery ----------
 
     fun discover() {
@@ -598,7 +662,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                             val r = JSONObject(String(p.data, 0, p.length))
                             if (r.optString("service") == "stringdeck") {
                                 val host = p.address.hostAddress ?: continue
-                                results[host] = Found(r.optString("name", host), host, r.optInt("port", 8765))
+                                results[host] = Found(r.optString("name", host), host, r.optInt("port", 8765), r.optBoolean("pair"))
                                 found.value = results.values.toList()
                             }
                         } catch (_: SocketTimeoutException) {
@@ -699,5 +763,6 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { pcMedia.release() }
         wantConnected = false
         ws?.close(1000, null)
+        pairSocket?.cancel()
     }
 }

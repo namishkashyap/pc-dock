@@ -2,7 +2,11 @@
 
 Protocol (JSON text frames):
   client -> {"type":"hello","code":"123456","app":"stringdeck-android/0.2","role":"dock"|"admin"}
+            (code is the 6-digit pairing code, or the key a phone got by asking to pair, below)
   agent  -> {"type":"welcome", ...PC info...}   or {"type":"denied","reason":...}
+Pair by asking (no code typed): client -> {"type":"pair_request","name":"Pixel 7a"}
+  agent  -> {"type":"pair_wait","match":"4821"} while this PC asks its person (the same 4 digits show on both screens),
+  then {"type":"paired","key":...} or {"type":"denied","reason":...}. The phone then says hello with code = key.
   agent  -> {"type":"dock","config":{...}}      on connect and whenever the look/layout changes
   agent  -> {"type":"stats",...} every refreshMs, {"type":"procs",...} every 3 s
   client -> {"type":"cmd","id":7,"action":"lock","args":{}}
@@ -64,6 +68,8 @@ class Agent:
         self.audio = controls.Audio()
         self.clients: dict = {}  # ws -> Client
         self._failed = {}
+        self._asking = False   # a pairing question is on screen
+        self._declined = {}    # ip -> time of the last "No", so one phone can't keep asking
         self._dock_eff = dockconfig.effective(self.cfg["dock"])
         if not self.cfg.get("launcher_seeded"):
             self.cfg["apps"] = launcher.seed(self.cfg.get("apps") or [])
@@ -320,7 +326,9 @@ class Agent:
         if action == "get_keys":
             return {"type": "keys", "items": [{"action": k, "name": v[0]} for k, v in launcher.KEYS.items()]}
         if action == "new_pair_code":
+            # A new code locks out every phone until it pairs again, including those that paired by asking.
             self.cfg["pair_code"] = f"{secrets.randbelow(10**6):06d}"
+            self.cfg["phones"] = []
             config_store.save(self.cfg)
             return {"type": "pair_code", "code": self.cfg["pair_code"]}
         raise ValueError(f"Unknown action: {action}")
@@ -363,13 +371,72 @@ class Agent:
 
     # ---------- connection ----------
 
+    def _code_ok(self, code: str) -> bool:
+        given = code.encode()
+        if given and secrets.compare_digest(given, str(self.cfg["pair_code"]).encode()):
+            return True
+        return len(given) == 32 and any(secrets.compare_digest(given, p.get("key", "").encode()) for p in self.cfg.get("phones", []))
+
+    async def pair_request(self, ws, ip: str, hello: dict):
+        """A phone on the network asks to pair: this PC asks its person, and a "Yes" gives the phone its own key."""
+        name = re.sub(r"[\x00-\x1f]", "", str(hello.get("name") or "A phone"))[:40].strip() or "A phone"
+
+        async def refuse(reason):
+            try:
+                await ws.send(json.dumps({"type": "denied", "reason": reason}))
+            except ConnectionClosed:
+                pass
+
+        if not self.cfg.get("pair_requests", True):
+            return await refuse("This PC doesn't take pairing requests. Enter its pairing code instead.")
+        if self._asking:
+            return await refuse("This PC is already answering another phone. Try again in a moment.")
+        if time.time() - self._declined.get(ip, 0) < 30:
+            return await refuse("The PC said no. Wait a little before asking again.")
+        match = f"{secrets.randbelow(10**4):04d}"
+        self._asking = True
+        try:
+            await ws.send(json.dumps({"type": "pair_wait", "match": match, "name": self.cfg["name"]}))
+            print(f"[dock] {ip} ({name}) asks to pair, match {match}")
+            loop = asyncio.get_running_loop()
+            ask = loop.run_in_executor(None, ask_to_pair, name, ip, match)
+            gone = asyncio.ensure_future(ws.wait_closed())
+            await asyncio.wait({ask, gone}, return_when=asyncio.FIRST_COMPLETED)
+            if not ask.done():  # the phone gave up: the question closes by itself when it times out
+                gone.cancel()
+                return
+            gone.cancel()
+            answer = ask.result()
+        except ConnectionClosed:
+            return
+        finally:
+            self._asking = False
+        if answer is None:
+            return await refuse("The PC couldn't show the question. Enter its pairing code instead.")
+        if answer is not True:
+            if answer is False:
+                self._declined[ip] = time.time()
+            return await refuse("The PC said no." if answer is False else "No one answered on the PC in time.")
+        key = secrets.token_hex(16)
+        phones = [p for p in self.cfg.get("phones", []) if p.get("name") != name][-19:]
+        self.cfg["phones"] = phones + [{"name": name, "key": key, "since": int(time.time())}]
+        config_store.save(self.cfg)
+        print(f"[dock] paired {name} ({ip})")
+        try:
+            await ws.send(json.dumps({"type": "paired", "key": key}))
+        except ConnectionClosed:
+            pass
+
     async def handler(self, ws):
         ip = ws.remote_address[0] if ws.remote_address else "?"
         try:
             hello = json.loads(await asyncio.wait_for(ws.recv(), 10))
         except (asyncio.TimeoutError, ConnectionClosed, ValueError):
             return
-        if hello.get("type") != "hello" or str(hello.get("code")) != str(self.cfg["pair_code"]):
+        if hello.get("type") == "pair_request":
+            await self.pair_request(ws, ip, hello)
+            return
+        if hello.get("type") != "hello" or not self._code_ok(str(hello.get("code", ""))):
             self._failed[ip] = self._failed.get(ip, 0) + 1
             print(f"[dock] refused {ip}: wrong pairing code")
             await asyncio.sleep(min(2 ** self._failed[ip], 30))  # slow down guessing
@@ -614,8 +681,25 @@ class Discovery(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         if data.strip() == b"STRINGDECK_DISCOVER":
-            reply = {"service": "stringdeck", "name": self.cfg["name"], "port": self.cfg["port"], "version": VERSION}
+            reply = {"service": "stringdeck", "name": self.cfg["name"], "port": self.cfg["port"], "version": VERSION,
+                     "pair": self.cfg.get("pair_requests", True)}
             self.transport.sendto(json.dumps(reply).encode(), addr)
+
+
+def ask_to_pair(name: str, ip: str, match: str, seconds: int = 60):
+    """Asks on this PC's screen whether a phone may connect. True, False, "timeout", or None if no question could be shown."""
+    import ctypes
+    text = (f"{name} ({ip}) wants to connect to this PC with String Deck.\n\n"
+            f"Check that the phone shows {match}, then choose Yes to let it in.\n"
+            "It will see this PC's stats and can control it like a paired phone.")
+    flags = 0x4 | 0x20 | 0x100 | 0x10000 | 0x40000  # Yes/No, question icon, No by default, to the front, on top
+    try:
+        box = ctypes.windll.user32.MessageBoxTimeoutW
+        box.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_ushort, ctypes.c_uint]
+        result = box(None, text, "String Deck: connect a phone?", flags, 0, seconds * 1000)
+    except (AttributeError, OSError):
+        return None
+    return {6: True, 7: False, 32000: "timeout"}.get(result)
 
 
 def local_ips():

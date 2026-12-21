@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -157,6 +158,16 @@ fun AmbientBackdrop(a: Ambient, modifier: Modifier) {
             a.source == "plain" -> Box(Modifier.fillMaxSize().background(StringBackgrounds.getOrNull(a.stringBackground)?.second ?: C.bg))
         }
         if (a.dim > 0f && (pic != null || a.source == "strings" || a.source == "plain")) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = a.dim)))
+        // A soft shadow rising from the bottom left of the whole screen, under the clock and the gauges,
+        // so they read over any wallpaper. It fades out before every edge, so it never shows as a box.
+        if (a.showClock || a.showDate || a.showStats) Box(
+            Modifier.fillMaxSize().drawBehind {
+                val corner = androidx.compose.ui.geometry.Offset(size.width * 0.2f, size.height)
+                drawRect(Brush.radialGradient(
+                    0f to Color.Black.copy(alpha = 0.6f), 0.5f to Color.Black.copy(alpha = 0.3f), 1f to Color.Transparent,
+                    center = corner, radius = size.width * 0.6f))
+            },
+        )
     }
 }
 
@@ -171,7 +182,7 @@ fun AmbientPage(
 ) {
     var customising by rememberSaveable { mutableStateOf(false) }
     val now = rememberNow()
-    val shadow = Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 18f)
+    val shadow = Shadow(Color.Black.copy(alpha = 0.7f), offset = androidx.compose.ui.geometry.Offset(0f, 4f), blurRadius = 28f)
     val strings = a.source == "strings"
     LaunchedEffect(a.source) { if (a.source == "pc" && a.pcWallpaper == null) requestWallpaper() }
     // Touches show the buttons for a few seconds when nothing else is on the page.

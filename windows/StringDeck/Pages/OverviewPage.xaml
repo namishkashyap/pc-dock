@@ -29,7 +29,7 @@
                     <StackPanel Spacing="12">
                         <TextBlock Text="Pair a phone" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Open String Deck on your phone. On the same Wi-Fi it finds this PC by itself. Enter this code when it asks." />
+                                   Text="Open String Deck on your phone. On the same Wi-Fi it finds this PC by itself: tap it there and choose Yes here, or enter this code." />
                         <TextBlock x:Name="CodeText" Text="––––––" FontSize="40" FontWeight="SemiBold" CharacterSpacing="160"
                                    FontFamily="Segoe UI Variable Display" IsTextSelectionEnabled="True"
                                    AutomationProperties.Name="Pairing code" />
@@ -44,7 +44,7 @@
                                 <Button.Flyout>
                                     <Flyout x:Name="NewCodeFlyout">
                                         <StackPanel Spacing="12" MaxWidth="300">
-                                            <TextBlock TextWrapping="Wrap" Text="Phones that use the old code will need the new one. Continue?" />
+                                            <TextBlock TextWrapping="Wrap" Text="Every paired phone will need to pair again, with the new code or by asking. Continue?" />
                                             <Button Style="{StaticResource AccentButtonStyle}" Content="Make a new code" Click="OnNewCode" />
                                         </StackPanel>
                                     </Flyout>

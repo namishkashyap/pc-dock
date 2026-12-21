@@ -55,6 +55,7 @@ fun ConnectScreen(
     savedPort: Int,
     onSearch: () -> Unit,
     onConnect: (String, Int, String) -> Unit,
+    onAsk: (Found) -> Unit,
 ) {
     var host by rememberSaveable { mutableStateOf(savedHost) }
     var port by rememberSaveable { mutableStateOf(savedPort.toString()) }
@@ -68,9 +69,9 @@ fun ConnectScreen(
         Column(Modifier.weight(0.9f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             Text("Connect to your PC", style = T.title, color = C.textHi)
             Spacer(Modifier.height(16.dp))
-            Step(1, "On the PC, start the String Deck agent.")
-            Step(2, "Pick your PC from the list, or type its address.")
-            Step(3, "Enter the 6-digit pairing code shown in the agent window.")
+            Step(1, "On the PC, open String Deck.")
+            Step(2, "Tap your PC below, then choose Yes on the PC.")
+            Step(3, "Or type its address and the 6-digit pairing code it shows.")
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Found on this Wi-Fi", style = T.section, color = C.textMid, modifier = Modifier.weight(1f))
@@ -89,7 +90,7 @@ fun ConnectScreen(
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
                         .background(if (sel) C.surfaceHi else C.bg)
-                        .clickable { host = f.host; port = f.port.toString() }
+                        .clickable { host = f.host; port = f.port.toString(); if (f.canAsk) onAsk(f) }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -97,6 +98,10 @@ fun ConnectScreen(
                     Spacer(Modifier.width(12.dp))
                     Text(f.name, style = T.body, color = C.textHi, modifier = Modifier.weight(1f))
                     Text(f.host, style = T.text, color = C.textLow)
+                    if (f.canAsk) {
+                        Spacer(Modifier.width(12.dp))
+                        Text("Pair", style = T.section, color = C.accent)
+                    }
                 }
             }
         }
