@@ -45,6 +45,8 @@ import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,16 +63,51 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.stringdeck.data.Meeting
 import dev.stringdeck.data.Stats
 import dev.stringdeck.ui.theme.C
 import dev.stringdeck.ui.theme.T
+
+/**
+ * What the phone just pressed in the call, shown the moment you tap: the PC's word comes a moment later.
+ * Kept until the PC reports the same, or for 3 s (then the PC's state wins, so a press that didn't work shows).
+ */
+private object MeetPending {
+    val values = mutableStateMapOf<String, Boolean>()
+    val until = HashMap<String, Long>()
+}
+
+/** The call as the phone should show it: the PC's state, with any press still on its way laid over it. */
+@Composable
+private fun liveMeeting(s: Stats?): Meeting? {
+    val m = s?.meeting ?: return null
+    LaunchedEffect(m.mic, m.cam, m.hand) {
+        for ((k, actual) in listOf("mic" to m.mic, "cam" to m.cam, "hand" to m.hand)) {
+            if (MeetPending.values[k] == actual) MeetPending.values.remove(k)
+        }
+    }
+    val now = android.os.SystemClock.uptimeMillis()
+    fun pick(k: String, actual: Boolean?) =
+        MeetPending.values[k]?.takeIf { now < (MeetPending.until[k] ?: 0L) } ?: actual
+    return m.copy(mic = pick("mic", m.mic), cam = pick("cam", m.cam), hand = pick("hand", m.hand))
+}
+
+/** Presses a call button on the PC, and shows its result at once. */
+private fun pressMeeting(send: Send, m: Meeting?, what: String) {
+    val now = when (what) { "mic" -> m?.mic; "cam" -> m?.cam; "hand" -> m?.hand; else -> null }
+    if (now != null) {
+        MeetPending.until[what] = android.os.SystemClock.uptimeMillis() + 3000
+        MeetPending.values[what] = !now
+    }
+    send("meeting", mapOf("do" to what))
+}
 
 /** Shows in the top bar while a call is on in any app or browser tab on the PC. */
 fun meetingChipShown(s: Stats?) = s?.meeting != null
 
 @Composable
 fun MeetingChip(s: Stats?, onClick: () -> Unit) {
-    val m = s?.meeting ?: return
+    val m = liveMeeting(s) ?: return
     val muted = m.mic == false
     val shape = RoundedCornerShape(16.dp)
     val tint = if (muted) C.hot else C.textHi
@@ -108,8 +145,8 @@ fun MeetingPanel(open: Boolean, s: Stats?, send: Send, seeScreen: () -> Unit, cl
             exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.96f, transformOrigin = TransformOrigin(0.9f, 0f)),
         ) {
             val shape = RoundedCornerShape(20.dp)
-            val m = s?.meeting
-            val press: (String) -> Unit = { send("meeting", mapOf("do" to it)) }
+            val m = liveMeeting(s)
+            val press: (String) -> Unit = { pressMeeting(send, m, it) }
             Column(
                 Modifier.width(560.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
                     .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(16.dp),
@@ -183,7 +220,7 @@ private fun MeetButton(icon: ImageVector, label: String, hint: String, modifier:
         alert -> C.hot.copy(alpha = 0.22f)
         on -> C.accent.copy(alpha = 0.22f)
         else -> C.surfaceHi
-    }, tween(150), label = "meetFill")
+    }, tween(90), label = "meetFill")
     val edge: Color = when {
         alert -> C.hot
         on -> C.accent
@@ -207,14 +244,14 @@ private fun MeetButton(icon: ImageVector, label: String, hint: String, modifier:
 /** For the Controls page: the call on the PC (its mic and the way into the call panel), and who uses the mic and camera. */
 @Composable
 fun MicCard(s: Stats?, send: Send, openMeeting: () -> Unit, modifier: Modifier = Modifier) {
-    val m = s?.meeting
+    val m = liveMeeting(s)
     Card(modifier) {
         SectionTitle(if (m != null) "${m.app} call" else "Calls")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (m != null && "mic" in m.can) {
                 val muted = m.mic == false
                 ActionTile(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (muted) "Unmute" else "Mute",
-                    { send("meeting", mapOf("do" to "mic")) }, Modifier.weight(1f), toggled = muted, stacked = true)
+                    { pressMeeting(send, m, "mic") }, Modifier.weight(1f), toggled = muted, stacked = true)
             }
             ActionTile(Icons.Outlined.Groups, if (m != null) "Call controls" else "No call now", openMeeting, Modifier.weight(1f), stacked = true)
         }

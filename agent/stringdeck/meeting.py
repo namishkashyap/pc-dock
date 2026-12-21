@@ -274,6 +274,9 @@ class Meetings:
         self._call = None      # {"id", "hwnd", "exe", "tab": tab name or None}
         self._poked: set[int] = set()
         self._thread = None
+        self._b = {}           # the call's buttons from the last look, pressed straight away by press()
+        self._expect = {}      # kind -> (value, until): a press's result, shown before the app's button catches up
+        self._recheck: list[float] = []  # when to look again after a press
 
     # -- called by the agent --
 
@@ -291,6 +294,9 @@ class Meetings:
         return self._state
 
     def press(self, what: str) -> str:
+        fast = self._press_now(what)
+        if fast:
+            return fast
         done = threading.Event()
         box = {}
         self._jobs.put((what, box, done))
@@ -300,6 +306,50 @@ class Meetings:
         if "error" in box:
             raise RuntimeError(box["error"])
         return box["said"]
+
+    def _press_now(self, what: str):
+        """Presses the button found by the last look, at once: no new search, no waiting for the app.
+        None when that isn't possible (no call yet, a background tab, a keyboard-only app, the button went away)."""
+        call, b = self._call, self._b
+        if not call or call["tab"] or what not in b:
+            return None
+        el, name, toggled = b[what]
+        before = is_on(what, name, toggled)
+        if what in self._expect and time.monotonic() < self._expect[what][1]:
+            before = self._expect[what][0]  # pressed again before the app's button caught up
+        box = {}
+
+        def go():
+            import comtypes
+            try:
+                comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            except OSError:
+                pass
+            try:
+                box["ok"] = self._invoke(el, toggled)
+            except Exception:
+                box["ok"] = False
+
+        t = threading.Thread(target=go, daemon=True)
+        t.start()
+        t.join(0.15)  # a button that's gone fails at once; Chrome holds a working press until the page acts
+        if box.get("ok") is False:
+            self._call = None  # look for it afresh on the slow path
+            return None
+        app = self._state.get("app") or "the call"
+        now = time.monotonic()
+        if before is not None and what in ("mic", "cam", "hand"):
+            self._expect[what] = (not before, now + 3.0)
+            self._state = {**self._state, what: not before}
+        self._recheck = [now + 0.4, now + 1.2, now + 3.2]
+        if what == "mic" and before is not None:
+            return f"{'Muted' if before else 'Mic on'} in {app}"
+        if what == "cam" and before is not None:
+            return f"Camera {'off' if before else 'on'} in {app}"
+        if what == "leave":
+            return f"Left the {app} call"
+        return {"mic": f"Mic toggled in {app}", "cam": f"Camera toggled in {app}", "share": f"Share opened in {app}",
+                "hand": f"Hand {'lowered' if before else 'raised'} in {app}", "deafen": f"Deafen toggled in {app}"}.get(what, "Done")
 
     # -- the thread --
 
@@ -339,7 +389,10 @@ class Meetings:
                 done.set()
                 last = 0.0
                 continue
-            if not self._active.is_set() or time.monotonic() - last < every:
+            due = bool(self._recheck) and time.monotonic() >= self._recheck[0]
+            if due:
+                self._recheck.pop(0)
+            elif not self._active.is_set() or time.monotonic() - last < every:
                 continue
             last = time.monotonic()
             try:
@@ -442,13 +495,25 @@ class Meetings:
         can = list(b) or list(KEYS.get(cid, {}))
         if call["tab"]:  # buttons show once the tab is picked; the usual ones are offered
             can = list(dict.fromkeys(["mic", "cam", "share", "hand", "leave"] + can))
-        on = lambda k: is_on(k, b[k][1], b[k][2]) if k in b else None
+        on_now = lambda k: is_on(k, b[k][1], b[k][2]) if k in b else None
+        now = time.monotonic()
+
+        def on(k):
+            # Right after a press the app's button may still say the old state: keep the press's result for a moment.
+            seen = on_now(k)
+            if k in self._expect:
+                want, until = self._expect[k]
+                if seen == want or now > until:
+                    del self._expect[k]
+                else:
+                    return want
+            return seen
         self._state = {"id": cid, "app": name, "can": [k for k in ("mic", "cam", "share", "hand", "deafen", "leave") if k in can],
                        "mic": on("mic"), "cam": on("cam"), "hand": on("hand"), "mic_apps": mic_apps, "cam_apps": cam_apps}
 
     def _look(self):
         call, b = self._find()
-        self._call = call
+        self._call, self._b = call, b
         self._publish(call, b)
 
     def _invoke(self, el, toggled) -> bool:
