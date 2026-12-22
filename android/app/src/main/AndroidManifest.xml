@@ -11,6 +11,9 @@
     <!-- Focus: silence the phone while the focus screen is up (only if the person allows it in Android settings). -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- Updates from GitHub: lets the app open Android's installer, which still asks the person. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Android 11+ only lets the app see the speech recognizer and text-to-speech engines it declares here. -->
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -47,5 +50,12 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
     </application>
 </manifest>

@@ -15,6 +15,7 @@ leaves your network.
 ## What's new
 
 - **Calls:** String Deck finds the call on your PC in any app or browser tab (Google Meet, Teams, Zoom, Discord, Slack, Webex and others). A chip in the top bar shows it, red when you're muted, and opens the call's own buttons: mic, camera, share, raise hand and leave (hold to confirm), each showing the call's real state. The phone presses the call's own buttons, so only that call is muted, never the PC's mic. It also shows which apps are using the mic or camera, and has a shortcut to the PC's screen.
+- **Updates on the phone:** when a new version is on this GitHub page, the phone asks **Update now** or **Later**. It downloads the app, checks it against GitHub's checksum and opens Android's installer. The first time, Android asks you to allow String Deck to install apps. More > Updates shows what's new and turns the automatic check off.
 - **Stays connected:** closing the Windows app leaves the agent running in the background (about 50 MB of memory, next to no CPU, and it rests while no phone is connected), so the phone keeps its connection. Turn that off in the app's settings to stop the agent with the window.
 - **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
 - **The page under Home:** swipe up for a big clock over a wallpaper you pick, with what's playing and the PC's stats.
@@ -146,6 +147,10 @@ cd android
 .\gradlew.bat assembleDebug
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
+
+To send an update to phones: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, then publish a
+GitHub release tagged `v<versionName>` with the APK attached. Sign it with the same key as the last release, or Android
+won't install it over the old app. Drafts and pre-releases are not offered.
 
 **Windows app** (.NET 10 SDK; no Visual Studio needed):
 

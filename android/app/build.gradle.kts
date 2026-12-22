@@ -12,8 +12,11 @@ android {
         applicationId = "dev.stringdeck"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0-dev"
+        // Where the app looks for updates. -PupdateUrl=... points a test build at a stand-in release.
+        buildConfigField("String", "UPDATE_URL",
+            "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/namishkashyap/string-deck/releases/latest"}\"")
     }
 
     buildTypes {
@@ -29,7 +32,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {
@@ -45,4 +48,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

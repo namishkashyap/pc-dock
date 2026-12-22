@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.SpaceDashboard
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
@@ -86,6 +87,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stringdeck.Dimmer
 import dev.stringdeck.data.Conn
@@ -112,6 +114,7 @@ enum class Dest(val id: String, val label: String, val icon: ImageVector) {
 enum class MoreSection(val id: String, val label: String, val icon: ImageVector) {
     Processes("processes", "Processes", Icons.AutoMirrored.Outlined.ListAlt),
     Pcs("pcs", "PCs", Icons.Outlined.Computer),
+    Update("update", "Updates", Icons.Outlined.SystemUpdate),
 }
 
 @Composable
@@ -169,7 +172,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
     val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Focus || it == Dest.More || it.id in cfg.layout.pages }
-    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it.id in cfg.layout.pages }
+    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it.id in cfg.layout.pages }
     val section = sections.firstOrNull { it.id == moreId } ?: MoreSection.Pcs
     val dest = dests.firstOrNull { it.id == destId } ?: Dest.Home
 
@@ -186,6 +189,9 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     LaunchedEffect(focus.fullScreen) { dimmer.hold = focus.fullScreen; if (focus.fullScreen) dimmer.touch() }
     LaunchedEffect(focus.fullScreen, focus.running, focus.silence) { focus.quiet(focus.fullScreen && focus.running && focus.silence) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); dimmer.check() } }
+    // A newer release on GitHub? Looks when the app opens, then every 6 hours.
+    LaunchedEffect(Unit) { while (true) { vm.updater.check(quiet = true); delay(15 * 60_000) } }
+    LifecycleResumeEffect(Unit) { vm.updater.resumed(); onPauseOrDispose { } }
     // Keep the ping in the top bar fresh.
     LaunchedEffect(conn is Conn.Live) { while (conn is Conn.Live) { vm.ping(); delay(15_000) } }
 
@@ -247,6 +253,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { moreId = it.id }) { s ->
                                 when (s) {
                                     MoreSection.Processes -> ProcessesScreen(procs, send)
+                                    MoreSection.Update -> UpdateScreen(vm.updater)
                                     MoreSection.Pcs -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
                                         vm::discover, vm::ping, vm::switchTo, vm::wake, { vm.disconnect(false) }, vm::askToPair, vm::forgetPc)
                                 }
@@ -287,6 +294,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                                 MeetingChip(stats) { menuOpen = false; meetOpen = !meetOpen }
                                 if (meetingChipShown(stats) && focus.running) Spacer(Modifier.width(8.dp))
                                 FocusChip(focus) { select(Dest.Focus) }
+                                UpdateChip(vm.updater) { moreId = "update"; select(Dest.More) }
                             }
                         }
                         content(Modifier.weight(1f).fillMaxWidth())
@@ -313,6 +321,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                 listen = listen, stop = vm::stopListening, ask = vm::ask, undo = vm::undoAssistant,
                 close = vm::closeAssistant, setSpeak = vm::setSpeakReplies))
         }
+        UpdateDialog(vm.updater)
         PairDialog(pairing, { pairing?.let { vm.askToPair(it.pc) } }, vm::cancelPair)
         // The focus screen covers everything, the PC or no PC.
         if (focus.fullScreen) FocusMode(focus, safe)

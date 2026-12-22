@@ -105,6 +105,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     private var asstTimeout: Job? = null
     /** The page under Home: its wallpaper and look, kept on the phone. */
     val ambient = Ambient(app).also { a -> viewModelScope.launch(Dispatchers.IO) { a.load() } }
+    val updater = Updater(app, viewModelScope)
     val focus = Focus(app).also { f -> viewModelScope.launch(Dispatchers.IO) { f.load() } }
 
     /** Focus's log as a CSV in the PC's Downloads. */
