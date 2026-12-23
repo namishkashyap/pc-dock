@@ -1,5 +1,14 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.Swipe
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.ln
 import android.content.Context
 import android.text.Editable
 import android.text.InputType
@@ -92,14 +101,28 @@ import kotlin.math.roundToInt
 
 private enum class Pointer { Touch, Trackpad }
 
+/** What fingers do on the PC's screen. Kept on this phone. */
+private class Gestures(context: Context) {
+    private val prefs = context.getSharedPreferences("screen", Context.MODE_PRIVATE)
+    var oneScroll by mutableStateOf(prefs.getBoolean("oneScroll", true)); private set
+    var pinchApp by mutableStateOf(prefs.getBoolean("pinchApp", true)); private set
+    var speed by mutableStateOf(prefs.getString("speed", "normal") ?: "normal"); private set
+    /** The reminder under the picture shows the first few times the screen is opened. */
+    val hint: Boolean = prefs.getInt("hints", 0) < 4
+    init { if (hint) prefs.edit().putInt("hints", prefs.getInt("hints", 0) + 1).apply() }
+    fun changeOne(scroll: Boolean) { oneScroll = scroll; prefs.edit().putBoolean("oneScroll", scroll).apply() }
+    fun changePinch(app: Boolean) { pinchApp = app; prefs.edit().putBoolean("pinchApp", app).apply() }
+    fun changeSpeed(v: String) { speed = v; prefs.edit().putString("speed", v).apply() }
+}
+
 /**
  * The PC's screen, live, filling the phone. Keys on the left and tools on the right sit in the space a 16:9 PC
  * screen leaves on a 20:9 phone, so they never cover the picture.
  *
- * Touch mode: tap = click there, hold = right-click, drag = drag with the left button, pinch = zoom,
- * two-finger drag = scroll (or pan, when zoomed in).
- * Trackpad mode: slide = move the pointer, tap = click, two-finger tap = right-click, hold then slide = drag,
- * two-finger drag = scroll.
+ * Touch mode: tap = click there, one finger = scroll (or drag, if chosen), hold = right-click, hold then move = drag.
+ * Trackpad mode: slide = move the pointer, tap = click, hold then slide = drag.
+ * Both: two fingers = scroll (or move the picture, when it is zoomed), two-finger tap = right-click, pinch = zoom inside
+ * the PC's app, three-finger pinch = zoom the picture (the two can be swapped in Gestures).
  */
 @Composable
 fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExit: () -> Unit) {
@@ -127,6 +150,13 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
     var keysOn by rememberSaveable { mutableStateOf(true) }
     var statsOn by rememberSaveable { mutableStateOf(false) }
     var lightOn by rememberSaveable { mutableStateOf(false) }
+    var gesturesOn by rememberSaveable { mutableStateOf(false) }
+    val gestures = remember { Gestures(appContext) }
+    var hint by remember { mutableStateOf(gestures.hint) }
+    LaunchedEffect(pictured) { if (pictured) { delay(6000); hint = false } }
+    val scope = rememberCoroutineScope()
+    val fling = remember { arrayOfNulls<Job>(1) }
+    val touchView = LocalView.current
     var view by remember { mutableStateOf<Rect?>(null) }   // the picture's place when zoomed in; null = fit
     val ctx = LocalContext.current
     val edit = remember { arrayOfNulls<EditText>(1) }
@@ -175,88 +205,141 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
             }
 
             // Every touch on the picture becomes mouse input on the PC.
-            Box(Modifier.fillMaxSize().pointerInput(mode, bw, bh, vw, vh) {
+            Box(Modifier.fillMaxSize().pointerInput(link, mode, bw, bh, vw, vh, gestures.oneScroll, gestures.pinchApp, gestures.speed) {
                 val slop = viewConfiguration.touchSlop
                 fun norm(p: Offset): Pair<Float, Float> {
                     val cur = view ?: fit
                     return ((p.x - cur.left) / cur.width).coerceIn(0f, 1f) to ((p.y - cur.top) / cur.height).coerceIn(0f, 1f)
                 }
+                val notch = when (gestures.speed) { "slow" -> 130f; "fast" -> 45f; else -> 80f }  // finger px (picture at 1:1) per wheel notch
+                fun scrollBy(d: Offset) {
+                    val per = notch * (view ?: fit).width / vw
+                    link.scroll(-d.x / per, -d.y / per)
+                }
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = false)
                     val t0 = first.uptimeMillis
+                    val stopped = fling[0]?.isActive == true   // this touch only stops a page that was still gliding
+                    fling[0]?.cancel()
+                    val track = VelocityTracker()
                     var last = first.position
                     var moved = false
-                    var multi = false
                     var held = false
                     var dragging = false
-                    var pinching = false
-                    var scrolled = false
-                    var prevC: Offset? = null
-                    var prevSpan = 0f
+                    var scrolling = false
+                    var lock = 0                // 1 = only up and down, 2 = only sideways, 0 = free
+                    var fingers = 1
+                    var count = 1
+                    var kind = 0                // with two or more fingers: 0 = not clear yet, 1 = pinch, 2 = slide
+                    var zoomed = false
+                    var startC = Offset.Zero
                     var startSpan = 0f
-                    var scrollAcc = 0f
+                    var prevC = Offset.Zero
+                    var prevSpan = 0f
                     while (true) {
-                        val wait = if (!moved && !multi && !held) 450 - (android.os.SystemClock.uptimeMillis() - t0) else Long.MAX_VALUE
+                        val wait = if (!moved && fingers == 1 && !held && !stopped) viewConfiguration.longPressTimeoutMillis - (android.os.SystemClock.uptimeMillis() - t0) else Long.MAX_VALUE
                         val ev = if (wait != Long.MAX_VALUE) withTimeoutOrNull(wait.coerceAtLeast(1)) { awaitPointerEvent(PointerEventPass.Main) }
                                  else awaitPointerEvent(PointerEventPass.Main)
-                        if (ev == null) { // held still: right-click (touch) or grab for a drag (trackpad)
+                        if (ev == null) { // held still: now it can right-click (let go) or drag (move)
                             held = true
-                            if (mode == Pointer.Touch) {
-                                val (x, y) = norm(first.position); link.click("right", x, y)
-                            } else { link.button("left", true); dragging = true }
+                            touchView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            if (mode == Pointer.Trackpad) { link.button("left", true); dragging = true }
                             continue
                         }
                         val down = ev.changes.filter { it.pressed }
                         ev.changes.forEach { it.consume() }
                         if (down.isEmpty()) {
-                            if (!moved && !multi && !held) {
-                                if (mode == Pointer.Touch) { val (x, y) = norm(first.position); link.click("left", x, y) }
-                                else link.click("left")
-                            } else if (multi && !pinching && !scrolled && mode == Pointer.Trackpad &&
-                                android.os.SystemClock.uptimeMillis() - t0 < 350) link.click("right")
+                            val quick = android.os.SystemClock.uptimeMillis() - t0 < 350
+                            when {
+                                fingers == 1 && !moved && held && mode == Pointer.Touch -> { val (x, y) = norm(first.position); link.click("right", x, y) }
+                                fingers == 1 && !moved && !held && !stopped ->
+                                    if (mode == Pointer.Touch) { val (x, y) = norm(first.position); link.click("left", x, y) } else link.click("left")
+                                fingers == 2 && kind == 0 && quick ->
+                                    if (mode == Pointer.Touch) { val (x, y) = norm(startC); link.click("right", x, y) } else link.click("right")
+                            }
                             if (dragging) link.button("left", false)
+                            if (zoomed) link.zoomEnd()
+                            if (scrolling) { // glide on, slowing down, like any phone list
+                                val v = track.calculateVelocity()
+                                var vx = if (lock == 1) 0f else v.x
+                                var vy = if (lock == 2) 0f else v.y
+                                if (hypot(vx, vy) > 400f) fling[0] = scope.launch {
+                                    var at = withFrameNanos { it }
+                                    while (hypot(vx, vy) > 60f) {
+                                        val t = withFrameNanos { it }
+                                        val dt = ((t - at) / 1e9f).coerceAtMost(0.05f)
+                                        at = t
+                                        scrollBy(Offset(vx * dt, vy * dt))
+                                        val k = kotlin.math.exp(-3.2f * dt)
+                                        vx *= k; vy *= k
+                                    }
+                                }
+                            }
                             break
                         }
                         if (down.size >= 2) {
                             if (dragging) { link.button("left", false); dragging = false }
-                            multi = true
                             val c = Offset(down.map { it.position.x }.average().toFloat(), down.map { it.position.y }.average().toFloat())
-                            val span = hypot(down[0].position.x - down[1].position.x, down[0].position.y - down[1].position.y)
-                            val pc = prevC
-                            if (pc == null) { startSpan = span } else {
-                                if (mode == Pointer.Touch && !scrolled && abs(span - startSpan) > slop * 2) pinching = true
-                                val d = c - pc
-                                when {
-                                    pinching -> zoom(if (prevSpan > 0) span / prevSpan else 1f, c, d)
-                                    view != null && mode == Pointer.Touch -> zoom(1f, c, d)
-                                    else -> {
-                                        scrollAcc += d.y
-                                        val step = 44f
-                                        val notches = (scrollAcc / step).toInt()
-                                        if (notches != 0) { scrolled = true; scrollAcc -= notches * step; link.scroll(0, -notches) }
+                            val span = 2 * down.map { (it.position - c).getDistance() }.average().toFloat()
+                            if (down.size != count) { // a finger joined or left: measure from here
+                                count = down.size
+                                fingers = maxOf(fingers, count)
+                                scrolling = false
+                                startC = c; startSpan = span; prevC = c; prevSpan = span
+                                if (zoomed) { link.zoomEnd(); zoomed = false }
+                                kind = 0
+                                continue
+                            }
+                            // Two fingers zoom the app (or the picture, if so chosen); three always do the other one.
+                            val inApp = gestures.pinchApp == (fingers < 3)
+                            if (kind == 0) {
+                                if (abs(span - startSpan) > slop * 1.5f) {
+                                    kind = 1
+                                    if (inApp) {
+                                        val (x, y) = norm(startC)
+                                        if (mode == Pointer.Touch) link.zoom(0f, x, y)
+                                        zoomed = true
                                     }
+                                } else if ((c - startC).getDistance() > slop) {
+                                    kind = 2
+                                    if (view == null && mode == Pointer.Touch) { val (x, y) = norm(startC); link.move(x, y) }
                                 }
+                            }
+                            val d = c - prevC
+                            when {
+                                kind == 1 && inApp -> if (prevSpan > 0f && span > 0f) link.zoom(ln(span / prevSpan) / 0.16f)
+                                kind == 1 -> zoom(if (prevSpan > 0f) span / prevSpan else 1f, c, d)
+                                kind == 2 && view != null -> zoom(1f, c, d)
+                                kind == 2 -> scrollBy(d)
                             }
                             prevC = c
                             prevSpan = span
                             continue
                         }
-                        if (multi) continue // one finger left after a two-finger gesture: ignore it
+                        if (fingers > 1) { count = 1; continue } // one finger left after a two-finger gesture: ignore it
                         val p = down[0].position
+                        track.addPosition(down[0].uptimeMillis, p)
                         if (!moved && (p - first.position).getDistance() > slop) {
                             moved = true
-                            if (mode == Pointer.Touch && !held) {
+                            if (mode == Pointer.Touch) {
                                 val (x, y) = norm(first.position)
-                                link.move(x, y); link.button("left", true); dragging = true
+                                link.move(x, y)
+                                if (held || !gestures.oneScroll) { link.button("left", true); dragging = true }
+                                else {
+                                    scrolling = true
+                                    val d = p - first.position
+                                    lock = if (abs(d.y) > abs(d.x) * 1.7f) 1 else if (abs(d.x) > abs(d.y) * 1.7f) 2 else 0
+                                }
                             }
                         }
-                        if (moved || held) {
-                            if (mode == Pointer.Touch) { val (x, y) = norm(p); link.move(x, y) }
-                            else {
-                                val cur = view ?: fit
-                                val gain = vw / cur.width * 1.5f
-                                link.rel((p.x - last.x) * gain, (p.y - last.y) * gain)
-                            }
+                        if (scrolling) {
+                            val d = p - last
+                            scrollBy(when (lock) { 1 -> Offset(0f, d.y); 2 -> Offset(d.x, 0f); else -> d })
+                        } else if (mode == Pointer.Touch) {
+                            if (dragging) { val (x, y) = norm(p); link.move(x, y) }
+                        } else if (moved || held) {
+                            val gain = vw / (view ?: fit).width * 1.5f
+                            link.rel((p.x - last.x) * gain, (p.y - last.y) * gain)
                         }
                         last = p
                     }
@@ -269,6 +352,12 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
             }
             if (statsOn) Stats(link, perf, info, Modifier.align(Alignment.TopStart).padding(8.dp))
             if (lightOn) BrightnessPanel(light, Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (gesturesOn) GesturePanel(gestures, mode == Pointer.Touch, Modifier.align(Alignment.TopEnd).padding(8.dp)) { gesturesOn = false }
+            if (hint && pictured && !gesturesOn && error == null) Text(
+                if (gestures.pinchApp) "One finger scrolls  ·  Pinch zooms the app  ·  Hold, then move to drag" else "Pinch zooms the picture  ·  Three-finger pinch zooms the app",
+                style = T.text, color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 16.dp, vertical = 10.dp))
         }
 
         // Tools, in the strip on the right.
@@ -281,6 +370,7 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
                 if (mode == Pointer.Touch) "Touch" else "Trackpad", on = true) {
                 mode = if (mode == Pointer.Touch) Pointer.Trackpad else Pointer.Touch
             }
+            Tool(Icons.Outlined.Swipe, "Gestures", on = gesturesOn) { gesturesOn = !gesturesOn; lightOn = false }
             Tool(Icons.Outlined.Keyboard, "Type") { edit[0]?.let { toggleKeyboard(ctx, it) } }
             Tool(Icons.Outlined.ViewSidebar, "Keys", on = keysOn) { keysOn = !keysOn }
             val mons = info?.monitors.orEmpty()
@@ -289,7 +379,7 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
                 Tool(Icons.Outlined.Monitor, "Screen ${i + 1}") { view = null; link.start(mons[(i + 1) % mons.size].index) }
             }
             if (view != null) Tool(Icons.Outlined.FitScreen, "Fit") { view = null }
-            Tool(Icons.Outlined.LightMode, "Light", on = lightOn) { lightOn = !lightOn }
+            Tool(Icons.Outlined.LightMode, "Light", on = lightOn) { lightOn = !lightOn; gesturesOn = false }
             Tool(Icons.Outlined.Speed, "Stats", on = statsOn) { statsOn = !statsOn }
         }
     }
@@ -359,6 +449,8 @@ private val KEYS: List<Pair<String, (ScreenLink) -> Unit>> = listOf(
     "Copy" to { l -> l.combo("ctrl", "c") },
     "Paste" to { l -> l.combo("ctrl", "v") },
     "Undo" to { l -> l.combo("ctrl", "z") },
+    "Zoom +" to { l -> l.zoom(1f); l.zoomEnd() },
+    "Zoom −" to { l -> l.zoom(-1f); l.zoomEnd() },
     "Alt+Tab" to { l -> l.combo("alt", "tab") },
     "Desktop" to { l -> l.combo("win", "d") },
     "Close" to { l -> l.combo("alt", "f4") },
@@ -429,6 +521,45 @@ private fun Stats(link: ScreenLink, perf: ScreenLink.Perf, info: ScreenLink.Info
         Text("PC → screen ${perf.latencyMs?.let { "$it ms" } ?: "…"} · ping ${perf.rttMs?.let { "$it ms" } ?: "…"}", style = mono, color = Color.White)
         Text("${perf.decoder}${if (perf.lowLatency) " · low latency" else ""}", style = mono, color = Color(0xFFB0B0B0))
         Text("PC clock $clock", style = mono, color = Color(0xFF7CF29A))
+    }
+}
+
+/** What one finger and a pinch do, how fast it scrolls, and a short list of the rest. */
+@Composable
+private fun GesturePanel(g: Gestures, touch: Boolean, modifier: Modifier, close: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.width(400.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
+            .clickable(remember { MutableInteractionSource() }, indication = null) {} // keep touches off the PC
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Gestures", style = T.section, color = C.textHi, modifier = Modifier.weight(1f))
+            Text("Done", style = T.section, color = C.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = close).padding(horizontal = 10.dp, vertical = 10.dp))
+        }
+        if (touch) {
+            Text("One finger", style = T.label, color = C.textMid)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Scrolls", g.oneScroll) { g.changeOne(true) }
+                Choice("Drags and selects", !g.oneScroll) { g.changeOne(false) }
+            }
+        }
+        Text("Pinch zooms", style = T.label, color = C.textMid)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Inside the app", g.pinchApp) { g.changePinch(true) }
+            Choice("The whole picture", !g.pinchApp) { g.changePinch(false) }
+        }
+        Text(if (g.pinchApp) "Pinch with three fingers to zoom the whole picture." else "Pinch with three fingers to zoom inside the app.",
+            style = T.label, color = C.textLow)
+        Text("Scroll speed", style = T.label, color = C.textMid)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("slow" to "Slow", "normal" to "Normal", "fast" to "Fast").forEach { (k, n) -> Choice(n, g.speed == k) { g.changeSpeed(k) } }
+        }
+        Text(if (touch) "Tap: click.  Hold: right-click.  Hold, then move: drag.  Two fingers: scroll any way."
+             else "Slide: move the pointer.  Two-finger tap: right-click.  Hold, then slide: drag.  Two fingers: scroll.",
+            style = T.label, color = C.textLow)
     }
 }
 

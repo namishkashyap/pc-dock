@@ -1,5 +1,6 @@
 package dev.stringdeck.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -79,7 +80,7 @@ private object MeetPending {
 
 /** The call as the phone should show it: the PC's state, with any press still on its way laid over it. */
 @Composable
-private fun liveMeeting(s: Stats?): Meeting? {
+internal fun liveMeeting(s: Stats?): Meeting? {
     val m = s?.meeting ?: return null
     LaunchedEffect(m.mic, m.cam, m.hand) {
         for ((k, actual) in listOf("mic" to m.mic, "cam" to m.cam, "hand" to m.hand)) {
@@ -93,7 +94,7 @@ private fun liveMeeting(s: Stats?): Meeting? {
 }
 
 /** Presses a call button on the PC, and shows its result at once. */
-private fun pressMeeting(send: Send, m: Meeting?, what: String) {
+internal fun pressMeeting(send: Send, m: Meeting?, what: String) {
     val now = when (what) { "mic" -> m?.mic; "cam" -> m?.cam; "hand" -> m?.hand; else -> null }
     if (now != null) {
         MeetPending.until[what] = android.os.SystemClock.uptimeMillis() + 3000
@@ -237,6 +238,76 @@ private fun MeetButton(icon: ImageVector, label: String, hint: String, modifier:
         Column {
             Text(label, style = T.body, color = if (enabled) C.textHi else C.textLow, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(hint, style = T.label, color = C.textLow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * Home's call tile: the call's mic, camera, hand (or deafen) and leave, one tap away. One cell high it keeps to the icons.
+ * With no call on it says so, and its buttons come by themselves when you join one.
+ */
+@Composable
+fun MeetingTile(s: Stats?, send: Send, cells: Int, editing: Boolean, openMeeting: () -> Unit) {
+    val m = liveMeeting(s)
+    val slim = cells <= 1
+    Card(Modifier.fillMaxSize(), onClick = if (editing) null else openMeeting, padding = if (slim) 8.dp else 12.dp) {
+        if (m == null) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(C.surface), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Groups, contentDescription = null, tint = C.textMid, modifier = Modifier.size(24.dp))
+                }
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text("No call now", style = T.section, color = C.textHi, maxLines = 1)
+                    if (!slim) Text("Join one on the PC and its buttons show here.",
+                        style = T.label, color = C.textMid, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return@Card
+        }
+        val press: (String) -> Unit = { if (!editing) pressMeeting(send, m, it) }
+        val muted = m.mic == false
+        val buttons: @Composable (Modifier) -> Unit = { mod ->
+            Row(mod, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val each = Modifier.weight(1f).fillMaxHeight()
+                if ("mic" in m.can) CallKey(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+                    if (muted) "Muted" else if (m.mic == true) "Mic on" else "Mic", !slim, each, if (muted) C.hot else null) { press("mic") }
+                if ("cam" in m.can) CallKey(if (m.cam == false) Icons.Outlined.VideocamOff else Icons.Outlined.Videocam,
+                    when (m.cam) { true -> "Cam on"; false -> "Cam off"; null -> "Camera" }, !slim, each, if (m.cam == true) C.accent else null) { press("cam") }
+                if (!slim && "hand" in m.can) CallKey(Icons.Outlined.PanTool, if (m.hand == true) "Hand up" else "Hand", true, each,
+                    if (m.hand == true) C.accent else null) { press("hand") }
+                else if (!slim && "deafen" in m.can) CallKey(Icons.Outlined.HeadsetOff, "Deafen", true, each, null) { press("deafen") }
+                if (!slim && "leave" in m.can) HoldButton(Icons.Outlined.CallEnd, "Leave", { press("leave") }, each, stacked = true)
+            }
+        }
+        if (slim) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Text(m.app, style = T.section, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            buttons(Modifier.width(120.dp).fillMaxHeight())
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(C.hot))
+                Spacer(Modifier.width(8.dp))
+                Text("${m.app} call", style = T.section, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(8.dp))
+            buttons(Modifier.fillMaxWidth().weight(1f))
+        }
+    }
+}
+
+/** One call button on Home: tinted and outlined in [tint] when its state matters (muted, camera live, hand up). */
+@Composable
+internal fun CallKey(icon: ImageVector, label: String, showLabel: Boolean, modifier: Modifier, tint: Color?, onClick: () -> Unit) {
+    val view = LocalView.current
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier.clip(shape).background(tint?.copy(alpha = 0.2f) ?: C.surface).border(1.dp, tint ?: C.line, shape)
+            .clickable(role = Role.Button, onClickLabel = label) { tap(view); onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = if (tint == C.hot) C.hot else C.textHi, modifier = Modifier.size(24.dp))
+        if (showLabel) {
+            Spacer(Modifier.height(4.dp))
+            Text(label, style = T.label, color = C.textHi, maxLines = 1)
         }
     }
 }

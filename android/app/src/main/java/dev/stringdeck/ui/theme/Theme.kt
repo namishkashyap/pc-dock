@@ -55,18 +55,21 @@ data class Layout(
     val appColumns: Int,
     val keyStyle: String,       // tiles | plain
     val tiles: List<Tile> = DefaultTiles,
-    val gridCols: Int = 5,
-    val gridRows: Int = 3,
+    val gridCols: Int = 6,
+    val gridRows: Int = 4,
 )
 
 /** One tile of the bento home: [w] x [h] grid cells. */
 data class Tile(val id: String, val w: Int, val h: Int)
 
-/** Home (5 x 3): the big CPU reading, six readings around it, then apps. Now playing and the assistant can be added. */
-val DefaultTiles = listOf(Tile("hero", 2, 2), Tile("gpu", 1, 1), Tile("memory", 1, 1), Tile("disk", 1, 1),
+/** Home (6 x 4): every reading in one slim strip, then the controls (sound, call, player, buttons), then apps. */
+val DefaultTiles = listOf(Tile("stats", 6, 1), Tile("sound", 2, 2), Tile("meeting", 2, 2), Tile("media", 2, 1),
+    Tile("actions", 2, 1), Tile("apps", 6, 1))
+/** The earlier Home (5 x 3): the big CPU reading, six readings around it, then apps. */
+val ClassicTiles = listOf(Tile("hero", 2, 2), Tile("gpu", 1, 1), Tile("memory", 1, 1), Tile("disk", 1, 1),
     Tile("network", 1, 1), Tile("battery", 1, 1), Tile("pc", 1, 1), Tile("apps", 5, 1))
 val TileIds = listOf("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions", "media",
-    "assistant")
+    "assistant", "stats", "sound", "meeting")
 
 data class Behavior(
     val refreshMs: Int,

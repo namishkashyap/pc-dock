@@ -43,11 +43,13 @@ PRESET_LOOK = {
 # Home is a bento grid: tiles in reading order, each w x h cells, packed first-fit (the phone and the
 # Windows designer use the same packing, so what you drag on the PC is what the phone shows).
 TILES = ("hero", "cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime", "pc", "clock", "apps", "actions", "media",
-         "assistant")
-TILE_MIN_W = {"apps": 2, "media": 2, "assistant": 2}
-# Home (5 x 3): the big CPU reading, six readings around it, then apps. Now playing and the assistant are
-# tiles you can add from the Windows designer.
-DEFAULT_TILES = [{"id": "hero", "w": 2, "h": 2}, {"id": "gpu", "w": 1, "h": 1}, {"id": "memory", "w": 1, "h": 1},
+         "assistant", "stats", "sound", "meeting")
+TILE_MIN_W = {"apps": 2, "media": 2, "assistant": 2, "stats": 3, "sound": 2, "meeting": 2}
+# Home (6 x 4): every reading in one slim strip, then the controls (sound, call, player, buttons), then apps.
+DEFAULT_TILES = [{"id": "stats", "w": 6, "h": 1}, {"id": "sound", "w": 2, "h": 2}, {"id": "meeting", "w": 2, "h": 2},
+                 {"id": "media", "w": 2, "h": 1}, {"id": "actions", "w": 2, "h": 1}, {"id": "apps", "w": 6, "h": 1}]
+# The Home of 0.4 to 0.5 (5 x 3): big readings, no controls. A Home still on it moves to the one above.
+CLASSIC_TILES = [{"id": "hero", "w": 2, "h": 2}, {"id": "gpu", "w": 1, "h": 1}, {"id": "memory", "w": 1, "h": 1},
                  {"id": "disk", "w": 1, "h": 1}, {"id": "network", "w": 1, "h": 1}, {"id": "battery", "w": 1, "h": 1},
                  {"id": "pc", "w": 1, "h": 1}, {"id": "apps", "w": 5, "h": 1}]
 
@@ -59,7 +61,7 @@ NAV_STYLES = ("rail", "icons", "floating", "tabs")   # labelled rail | slim icon
 FONTS = ("system", "plex")
 
 DEFAULT = {
-    "version": 3,
+    "version": 4,
     "theme": {
         "preset": "Bento",
         "colors": dict(PRESETS["Bento"]),
@@ -81,8 +83,8 @@ DEFAULT = {
         "railSide": "left",
         "navStyle": "tabs",
         "tiles": [dict(t) for t in DEFAULT_TILES],
-        "gridCols": 5,
-        "gridRows": 3,
+        "gridCols": 6,
+        "gridRows": 4,
         "homeRow": "apps",            # apps | actions: what runs along the bottom of the home screen
         "appColumns": 6,              # keys per row on the Apps page
         "keyStyle": "tiles",          # tiles (Stream Deck-like keys) | plain (icons on the background)
@@ -189,12 +191,15 @@ def validate(cfg) -> dict:
         dl["keyStyle"] = _pick(l.get("keyStyle"), ("tiles", "plain"), dl["keyStyle"])
         dl["showClock"] = bool(l.get("showClock", dl["showClock"]))
         dl["density"] = _pick(l.get("density"), ("comfortable", "compact"), dl["density"])
-        dl["gridCols"] = _clamp(l.get("gridCols", 5), 4, 6, 5)
-        dl["gridRows"] = _clamp(l.get("gridRows", 3), 2, 4, 3)
+        dl["gridCols"] = _clamp(l.get("gridCols", 5 if set(l) & {"tiles", "readouts", "homeRow"} else 6), 4, 6, 5)
+        dl["gridRows"] = _clamp(l.get("gridRows", 3 if set(l) & {"tiles", "readouts", "homeRow"} else 4), 2, 4, 3)
         if "tiles" not in l and cfg.get("version", 1) < 3 and ("readouts" in l or "homeRow" in l):
             dl["tiles"] = tiles_from(_tiles_from_v2(l), dl["gridCols"], dl["gridRows"], DEFAULT_TILES)
         else:
             dl["tiles"] = tiles_from(l.get("tiles"), dl["gridCols"], dl["gridRows"], DEFAULT_TILES)
+            if cfg.get("version", 1) == 3 and dl["tiles"] == CLASSIC_TILES and (dl["gridCols"], dl["gridRows"]) == (5, 3):
+                dl["tiles"] = [dict(t) for t in DEFAULT_TILES]
+                dl["gridCols"], dl["gridRows"] = 6, 4
     if isinstance(b, dict):
         db = d["behavior"]
         db["refreshMs"] = _clamp(b.get("refreshMs", 1000), 250, 3000, 1000)

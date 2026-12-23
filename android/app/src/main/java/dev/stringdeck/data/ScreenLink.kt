@@ -235,7 +235,11 @@ class ScreenLink(private val host: String, private val port: Int, private val co
     fun button(b: String, down: Boolean) = send(JSONObject().put("t", "button").put("b", b).put("down", down))
     fun click(b: String = "left", x: Float? = null, y: Float? = null) = send(JSONObject().put("t", "click").put("b", b)
         .apply { if (x != null && y != null) put("x", x.toDouble()).put("y", y.toDouble()) })
-    fun scroll(dx: Int, dy: Int) = send(JSONObject().put("t", "scroll").put("dx", dx).put("dy", dy))
+    fun scroll(dx: Float, dy: Float) = send(JSONObject().put("t", "scroll").put("dx", dx.toDouble()).put("dy", dy.toDouble()))
+    /** Zoom inside the app under the pointer (the PC picks Ctrl, Alt or the bare wheel to suit it): notches, + = in. */
+    fun zoom(d: Float, x: Float? = null, y: Float? = null) = send(JSONObject().put("t", "zoom").put("d", d.toDouble())
+        .apply { if (x != null && y != null) put("x", x.toDouble()).put("y", y.toDouble()) })
+    fun zoomEnd() = send(JSONObject().put("t", "zoom_end"))
     fun key(k: String) = send(JSONObject().put("t", "key").put("k", k))
     fun combo(vararg keys: String) = send(JSONObject().put("t", "combo").put("keys", JSONArray(keys.toList())))
     fun text(s: String) = send(JSONObject().put("t", "text").put("s", s))

@@ -84,7 +84,7 @@ public sealed partial class LayoutPage : Page
         AddTileMenu.Items.Clear();
         foreach (var (id, name, hint) in Tiles.All.Where(t => tiles.All(x => x.Id != t.Id)))
         {
-            int w = Tiles.MinWidth(id) > 1 ? Tiles.Cols(_link) : 1;
+            int w = id is "sound" or "meeting" ? 2 : Tiles.MinWidth(id) > 1 ? Tiles.Cols(_link) : 1;
             bool fits = Tiles.Fits(_link, tiles, w, 1);
             var item = new MenuFlyoutItem { Text = fits ? $"{name}  ·  {hint}" : $"{name}  ·  no room, make a tile smaller first", IsEnabled = fits };
             item.Click += (_, _) =>
@@ -160,7 +160,7 @@ public sealed partial class LayoutPage : Page
 
     void OnReset(object sender, RoutedEventArgs e)
     {
-        _link.Patch(new JsonObject { ["layout"] = new JsonObject { ["gridCols"] = 5, ["gridRows"] = 3 } });
+        _link.Patch(new JsonObject { ["layout"] = new JsonObject { ["gridCols"] = 6, ["gridRows"] = 4 } });
         Tiles.Save(_link, Tiles.Default);
         _tile = null;
     }

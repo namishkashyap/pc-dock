@@ -411,6 +411,9 @@ public sealed class PhonePreview : UserControl
         "actions" => ActionsTile(w, h, s),
         "media" => MediaTile(h),
         "assistant" => AssistantTile(h),
+        "stats" => StatsTile(s),
+        "sound" => SoundTile(s, h),
+        "meeting" => MeetingTile(h),
         _ => Readout(id, s, w, h),
     };
 
@@ -451,6 +454,83 @@ public sealed class PhonePreview : UserControl
         col.Children.Add(Txt("Tap the orb and speak", 13, "textMuted"));
         row.Children.Add(col);
         return Card(row, 16);
+    }
+
+    /// <summary>The slim strip: each reading's name and number over a thin bar.</summary>
+    FrameworkElement StatsTile(JsonObject? s)
+    {
+        string P(double v) => double.IsNaN(v) ? "—" : $"{Math.Round(v)}%";
+        double used = N(s, "mem", "used"), total = N(s, "mem", "total"), du = N(s, "disk", "used"), dt = N(s, "disk", "total");
+        var (gt, gu) = Temp(N(s, "gpu", "temp"));
+        var (dv, dunit) = Rate(N(s, "net", "down"));
+        var items = new (string Name, string Value, double Bar)[]
+        {
+            ("CPU", P(N(s, "cpu", "load")), N(s, "cpu", "load") / 100),
+            ("GPU", gt + gu, N(s, "gpu", "load") / 100),
+            ("Memory", double.IsNaN(used) ? "—" : $"{Gb(used)} GB", used / total),
+            ("Disk", double.IsNaN(du) ? "—" : $"{Gb(du)} GB", du / dt),
+            ("Network", $"{dv} {dunit}", double.NaN),
+            ("Battery", P(N(s, "battery", "percent")), N(s, "battery", "percent") / 100),
+        };
+        var g = new Grid { ColumnSpacing = 20, VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < items.Length; i++)
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            var col = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+            var top = new Grid();
+            top.Children.Add(Txt(items[i].Name, 12, "textMuted"));
+            var v = Txt(items[i].Value, 15, "text", true, Numbers);
+            v.HorizontalAlignment = HorizontalAlignment.Right;
+            top.Children.Add(v);
+            col.Children.Add(top);
+            if (!double.IsNaN(items[i].Bar)) col.Children.Add(Meter(items[i].Bar, null));
+            Grid.SetColumn(col, i);
+            g.Children.Add(col);
+        }
+        return Card(g, 14);
+    }
+
+    /// <summary>The phone's sliders, drawn with this PC's volume and brightness.</summary>
+    FrameworkElement SoundTile(JsonObject? s, int h)
+    {
+        var col = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
+        if (h >= 2) col.Children.Add(Txt("PC sound", 14, "text", true));
+        FrameworkElement Line(string glyph, double percent)
+        {
+            var g = new Grid { ColumnSpacing = 12 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            var icon = Icon(glyph, 20, B("text"));
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(icon);
+            var bar = Meter(percent / 100, null);
+            bar.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(bar, 1);
+            g.Children.Add(bar);
+            return g;
+        }
+        col.Children.Add(Line(Muted(s) ? "\uE74F" : "\uE767", N(s, "audio", "volume")));
+        if (h >= 2) col.Children.Add(Line("\uE706", AgentLink.StatNum(s?["brightness"])));
+        return Card(col, 14);
+    }
+
+    /// <summary>Stand-in for the phone's call tile: its buttons work while a call is on.</summary>
+    FrameworkElement MeetingTile(int h)
+    {
+        var col = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        col.Children.Add(Txt("Meeting", 14, "text", true));
+        if (h >= 2)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            foreach (var (glyph, color) in new[] { ("\uE720", "text"), ("\uE714", "text"), ("\uE778", "hot") })
+                row.Children.Add(new Border
+                {
+                    Width = 64, Height = 52, CornerRadius = new CornerRadius(12), Background = B("surface"),
+                    BorderBrush = B("line"), BorderThickness = new Thickness(1), Child = Icon(glyph, 22, B(color)),
+                });
+            col.Children.Add(row);
+        }
+        return Card(col, 14);
     }
 
     static bool Muted(JsonObject? s) => s?["audio"]?["muted"] is JsonValue v && v.TryGetValue<bool>(out var m) && m;

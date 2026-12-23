@@ -34,8 +34,8 @@ internal fun parseDock(j: JSONObject): DockConfig {
         onAccent = hex(c.optString("onAccent"), p.onAccent), warm = hex(c.optString("warm"), p.warm), hot = hex(c.optString("hot"), p.hot),
         accent2 = hex(c.optString("accent2"), hex(c.optString("accent"), p.accent)),
     )
-    val cols = l.optInt("gridCols", 5).coerceIn(4, 6)
-    val rows = l.optInt("gridRows", 3).coerceIn(2, 4)
+    val cols = l.optInt("gridCols", if (l.has("tiles")) 5 else 6).coerceIn(4, 6)
+    val rows = l.optInt("gridRows", if (l.has("tiles")) 3 else 4).coerceIn(2, 4)
     val tiles = l.optJSONArray("tiles")?.let { a ->
         List(a.length()) { a.optJSONObject(it) }.filterNotNull().mapNotNull { o ->
             o.optString("id").takeIf { it in TileIds }?.let { Tile(it, o.optInt("w", 1).coerceIn(1, cols), o.optInt("h", 1).coerceIn(1, rows)) }

@@ -254,6 +254,7 @@ fun HoldButton(
     onConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
     color: Color = C.hot,
+    stacked: Boolean = false,
 ) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -261,7 +262,7 @@ fun HoldButton(
     val confirm by rememberUpdatedState(onConfirmed)
     Box(
         modifier
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (stacked) 44.dp else 56.dp)
             .clip(shape)
             .background(C.tile)
             .border(1.dp, color.copy(alpha = 0.6f), shape)
@@ -286,9 +287,13 @@ fun HoldButton(
                     }
                 })
             },
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (stacked) Alignment.Center else Alignment.CenterStart,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (stacked) Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(if (progress.value > 0.02f) "Hold…" else label, style = T.label, color = C.textHi, maxLines = 1)
+        } else Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column {

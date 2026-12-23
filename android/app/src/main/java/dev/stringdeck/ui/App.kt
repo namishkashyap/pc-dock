@@ -1,5 +1,6 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.BatterySaver
 import android.Manifest
 import android.content.pm.PackageManager
 import android.text.format.DateFormat
@@ -114,6 +115,7 @@ enum class Dest(val id: String, val label: String, val icon: ImageVector) {
 enum class MoreSection(val id: String, val label: String, val icon: ImageVector) {
     Processes("processes", "Processes", Icons.AutoMirrored.Outlined.ListAlt),
     Pcs("pcs", "PCs", Icons.Outlined.Computer),
+    Saver("saver", "Power saver", Icons.Outlined.BatterySaver),
     Update("update", "Updates", Icons.Outlined.SystemUpdate),
 }
 
@@ -172,7 +174,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
     val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Focus || it == Dest.More || it.id in cfg.layout.pages }
-    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it.id in cfg.layout.pages }
+    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it == MoreSection.Saver || it.id in cfg.layout.pages }
     val section = sections.firstOrNull { it.id == moreId } ?: MoreSection.Pcs
     val dest = dests.firstOrNull { it.id == destId } ?: Dest.Home
 
@@ -185,8 +187,9 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     // Focus: its timer runs whatever page is up; a finished block wakes the screen and shows itself.
     val focus = vm.focus
     LaunchedEffect(Unit) { while (true) { focus.tick(); delay(1000) } }
-    LaunchedEffect(focus.finished) { if (focus.finished != null) { dimmer.touch(); if (!focus.fullScreen) destId = "focus" } }
-    LaunchedEffect(focus.fullScreen) { dimmer.hold = focus.fullScreen; if (focus.fullScreen) dimmer.touch() }
+    LaunchedEffect(focus.finished) { if (focus.finished != null) { dimmer.wake(); if (!focus.fullScreen) destId = "focus" } }
+    LaunchedEffect(focus.fullScreen) { dimmer.hold = focus.fullScreen; if (focus.fullScreen) dimmer.wake() }
+    LaunchedEffect(dest) { dimmer.holdSaver = dest == Dest.Screen }
     LaunchedEffect(focus.fullScreen, focus.running, focus.silence) { focus.quiet(focus.fullScreen && focus.running && focus.silence) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); dimmer.check() } }
     // A newer release on GitHub? Looks when the app opens, then every 6 hours.
@@ -219,6 +222,10 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
             is Conn.Reconnecting -> c.pc
             else -> null
         }
+        if (dimmer.saver) { // nothing else is drawn, so nothing else uses power
+            PowerSaver(stats, conn is Conn.Live, media, send, dimmer::wake)
+            return@DockBackground
+        }
         // The ambient page's wallpaper fills the whole phone, behind the top bar too, as Home slides away.
         if (pc != null && dest == Dest.Home && HomePage.progress > 0f) {
             AmbientBackdrop(vm.ambient, Modifier.fillMaxSize().alpha(HomePage.progress))
@@ -239,7 +246,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
                             Dest.Home -> HomePager(HomeEdit.editing, vm.ambient.swipe == "horizontal", home = {
-                                HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant)
+                                HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant) { meetOpen = true }
                             }) { goHome ->
                                 AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
                             }
@@ -253,6 +260,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { moreId = it.id }) { s ->
                                 when (s) {
                                     MoreSection.Processes -> ProcessesScreen(procs, send)
+                                    MoreSection.Saver -> PowerSaverScreen(dimmer)
                                     MoreSection.Update -> UpdateScreen(vm.updater)
                                     MoreSection.Pcs -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
                                         vm::discover, vm::ping, vm::switchTo, vm::wake, { vm.disconnect(false) }, vm::askToPair, vm::forgetPc)

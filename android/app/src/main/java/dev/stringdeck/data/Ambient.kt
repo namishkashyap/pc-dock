@@ -1,5 +1,6 @@
 package dev.stringdeck.data
 
+import androidx.compose.runtime.mutableStateMapOf
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +13,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
+
+val AmbientItems = listOf("clock", "date", "media", "stats")
+
+/** One thing on the page: its middle as a fraction of the page (below 0 = still in its own place) and its size. */
+data class Place(val x: Float = -1f, val y: Float = -1f, val scale: Float = 1f) {
+    val placed get() = x >= 0f && y >= 0f
+    override fun toString() = "$x,$y,$scale"
+
+    companion object {
+        const val MIN = 0.4f
+        const val MAX = 3f
+        fun parse(s: String): Place? = s.split(",").mapNotNull { it.toFloatOrNull() }.filter { it.isFinite() }.takeIf { it.size == 3 }
+            ?.let { (x, y, z) -> Place(x.coerceAtMost(1f), y.coerceAtMost(1f), z.coerceIn(MIN, MAX)) }
+    }
+}
 
 /**
  * The page under Home: a wallpaper you choose, with a big clock over it. Everything here is the phone's own
@@ -51,6 +67,18 @@ class Ambient(context: Context) {
     var stringY by mutableFloatStateOf(prefs.getFloat("stringY", 0f)); private set
     /** Gradients made on the phone, each 2 to 5 colours (ARGB). A palette index of 100 + i picks gradient i. */
     var gradients by mutableStateOf(loadGradients()); private set
+
+    /** Where the clock, date, music and PC stats sit and how big they are, once moved or scaled by hand. */
+    private val places = mutableStateMapOf<String, Place>().apply {
+        AmbientItems.forEach { id -> prefs.getString("place_$id", null)?.let(Place::parse)?.let { put(id, it) } }
+    }
+    fun place(id: String): Place = places[id] ?: Place()
+    fun setPlace(id: String, p: Place) { places[id] = p.copy(scale = p.scale.coerceIn(Place.MIN, Place.MAX)) }
+    val anyPlaced: Boolean get() = places.values.any { it != Place() }
+    fun savePlaces() {
+        prefs.edit().apply { AmbientItems.forEach { id -> places[id]?.let { putString("place_$id", it.toString()) } ?: remove("place_$id") } }.apply()
+    }
+    fun resetPlaces() { places.clear(); savePlaces() }
 
     var photo by mutableStateOf<ImageBitmap?>(null); private set
     var pcWallpaper by mutableStateOf<ImageBitmap?>(null); private set

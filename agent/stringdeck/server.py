@@ -14,7 +14,7 @@ Pair by asking (no code typed): client -> {"type":"pair_request","name":"Pixel 7
 Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key","icon":key|null,"action"}]}
   client -> launch{index}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
   get_wallpaper -> {"type":"wallpaper","data":base64 JPEG|null} (the desktop picture, for the ambient page),
-            add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles}
+            add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles, cols?, rows?}
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
   client -> set_clipboard{text, paste?}
 Files: client -> file_begin{name,size} -> {"type":"file_ready","id"}, file_chunk{id,data(base64)}, file_end{id}
@@ -247,6 +247,8 @@ class Agent:
             return None
         if action == "set_tiles":  # the phone rearranged its home screen
             lay = self.cfg["dock"]["layout"]
+            if "cols" in args and "rows" in args:  # a ready-made layout brings its own grid
+                lay["gridCols"], lay["gridRows"] = max(4, min(6, int(args["cols"]))), max(2, min(4, int(args["rows"])))
             lay["tiles"] = dockconfig.tiles_from(args.get("tiles"), lay["gridCols"], lay["gridRows"], lay["tiles"])
             self._dock_changed()
             return None
@@ -638,6 +640,7 @@ class Agent:
             pass
         finally:
             closing = True
+            inp.release()
             if task:
                 task.cancel()
             await loop.run_in_executor(None, video.close)

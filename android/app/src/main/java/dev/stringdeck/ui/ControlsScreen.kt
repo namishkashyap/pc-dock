@@ -112,7 +112,7 @@ fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.stringdeck.dat
  * Sends at most every 100 ms while dragging, and once more on release.
  */
 @Composable
-internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, onSend: (Int) -> Unit) {
+internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, lead: (@Composable () -> Unit)? = null, onSend: (Int) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableFloatStateOf((remote ?: 0).toFloat()) }
     var lastSent by remember { mutableLongStateOf(0L) }
@@ -121,7 +121,7 @@ internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, onSend: (
         if (!dragging && remote != null && System.currentTimeMillis() > settleUntil) local = remote.toFloat()
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = T.text, color = C.textMid, modifier = Modifier.width(88.dp))
+        if (lead != null) lead() else Text(label, style = T.text, color = C.textMid, modifier = Modifier.width(88.dp))
         DockSlider(
             value = local,
             onChange = {

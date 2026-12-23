@@ -12,7 +12,8 @@ Video runs on its own plain TCP connection, kept off the agent's asyncio loop: t
 (big-endian). The agent's reader thread writes each frame the moment ffmpeg hands it over.
   phone -> text    {"t":"start","monitor":i,"fps":60,"mbps":12} | {"t":"stop"} | {"t":"sync","c":phone_us}
                    {"t":"move","x":0..1,"y":0..1} | {"t":"rel","dx":px,"dy":px} | {"t":"button","b":"left|right|middle","down":bool}
-                   {"t":"click","b":"left|right|middle","x"?,"y"?,"n"?} | {"t":"scroll","dx":notches,"dy":notches}
+                   {"t":"click","b":"left|right|middle","x"?,"y"?,"n"?} | {"t":"scroll","dx":notches,"dy":notches}  (fractions are fine)
+                   {"t":"zoom","d":notches (+ = in),"x"?,"y"?} | {"t":"zoom_end"}: zooms inside the app under the pointer
                    {"t":"key","k":"enter|esc|...|<vk int>","down"?:bool} | {"t":"combo","keys":["ctrl","c"]} | {"t":"text","s":"..."}
 """
 import ctypes
@@ -157,11 +158,106 @@ def _vk(name) -> int:
     raise ValueError(f"Unknown key {name}")
 
 
+# What zooms inside each app, held while the wheel turns. Ctrl for nearly everything (browsers, Office, Figma, FigCraft).
+ZOOM_KEYS = {"photoshop": "alt", "illustrator": "alt", "indesign": "alt", "adobe premiere pro": "alt",
+             **{exe: None for exe in ("blender", "maya", "3dsmax", "adobe substance 3d painter", "adobe substance 3d designer",
+                                      "adobe substance 3d stager", "toolbag", "houdini", "cinema 4d", "rhino", "acad", "fusion360",
+                                      "resolve", "unrealeditor", "unity")}}
+# Windows that take part-notches, so they can scroll as smoothly as the finger. The rest get whole notches (120),
+# since many older apps round anything smaller down to nothing.
+SMOOTH = ("Chrome_", "Mozilla", "Window Class", "Windows.UI.", "ApplicationFrame", "Microsoft.UI.")
+
+user32.WindowFromPoint.argtypes = [wt.POINT]
+user32.WindowFromPoint.restype = wt.HWND
+
+
+def under_pointer() -> tuple:
+    """(exe name without .exe in lower case, window class) of the window the wheel would reach."""
+    p = wt.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    hwnd = user32.WindowFromPoint(p)
+    if not hwnd:
+        return "", ""
+    cls = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(wt.HWND(hwnd), cls, 256)
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(wt.HWND(hwnd), ctypes.byref(pid))
+    exe = ""
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wt.HANDLE
+    h = k32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if h:
+        h = wt.HANDLE(h)
+        buf, n = ctypes.create_unicode_buffer(1024), wt.DWORD(1024)
+        if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            exe = os.path.splitext(os.path.basename(buf.value))[0].lower()
+        k32.CloseHandle(h)
+    return exe, cls.value
+
+
 class Input:
     """Turns the phone's messages into mouse and keyboard input on one monitor."""
 
     def __init__(self, mon: dict):
         self.mon = mon
+        self._acc = {"x": 0.0, "y": 0.0, "zoom": 0.0}   # wheel movement not sent yet
+        self._target = ("", "")
+        self._wheel_at = 0.0
+        self._held = None           # the zoom key (a virtual key code) held down now
+        self._hold_lock = threading.Lock()
+        self._hold_timer = None
+
+    def _wheel(self, axis: str, flag: int, notches: float):
+        """Turn the wheel by a part of a notch; what an app can't take yet is kept for the next move."""
+        now = time.monotonic()
+        if now - self._wheel_at > 0.3:  # a new gesture: look again at what is under the pointer
+            self._target = under_pointer()
+            self._acc = dict.fromkeys(self._acc, 0.0)
+        self._wheel_at = now
+        step = 1 if self._target[1].startswith(SMOOTH) else 120
+        self._acc[axis] += max(-20.0, min(20.0, notches)) * 120
+        data = int(self._acc[axis] / step) * step
+        if data:
+            self._acc[axis] -= data
+            _send(_mouse(flag, data=data))
+
+    def _hold(self, vk):
+        """Keep the zoom key down through the pinch: apps that track keys themselves miss a tap that is over at once."""
+        with self._hold_lock:
+            if self._hold_timer:
+                self._hold_timer.cancel()
+            if self._held != vk:
+                self._let_go()
+                _send(_key(vk))
+                self._held = vk
+                time.sleep(0.012)
+            self._hold_timer = threading.Timer(0.6, self.release)  # never leave a key down if the phone goes quiet
+            self._hold_timer.daemon = True
+            self._hold_timer.start()
+
+    def _let_go(self):
+        if self._held is not None:
+            if self._held == VKS["alt"]:  # an unused key first, so letting go of Alt doesn't open the app's menu bar
+                _send(_key(0xE8), _key(0xE8, up=True))
+            _send(_key(self._held, up=True))
+            self._held = None
+
+    def release(self):
+        with self._hold_lock:
+            if self._hold_timer:
+                self._hold_timer.cancel()
+                self._hold_timer = None
+            self._let_go()
+
+    def zoom(self, notches: float):
+        if time.monotonic() - self._wheel_at > 0.3:
+            self._target = under_pointer()
+            self._acc = dict.fromkeys(self._acc, 0.0)
+            self._wheel_at = time.monotonic()
+        name = ZOOM_KEYS.get(self._target[0], "ctrl")
+        if name:
+            self._hold(VKS[name])
+        self._wheel("zoom", WHEEL, notches)
 
     def point(self, nx: float, ny: float) -> tuple:
         m = self.mon
@@ -171,7 +267,15 @@ class Input:
 
     def handle(self, msg: dict):
         t = msg.get("t")
-        if t == "move":
+        if self._held is not None and t != "zoom":
+            self.release()
+        if t == "zoom":
+            if "x" in msg:
+                move_to(*self.point(msg["x"], msg["y"]))
+            self.zoom(float(msg.get("d", 0)))
+        elif t == "zoom_end":
+            pass  # the key was let go above
+        elif t == "move":
             move_to(*self.point(msg["x"], msg["y"]))
         elif t == "rel":
             cx, cy = cursor()
@@ -186,13 +290,10 @@ class Input:
             for _ in range(max(1, min(3, int(msg.get("n", 1))))):
                 _send(_mouse(down), _mouse(up))
         elif t == "scroll":
-            ev = []
             if msg.get("dy"):
-                ev.append(_mouse(WHEEL, data=round(-float(msg["dy"]) * 120)))
+                self._wheel("y", WHEEL, -float(msg["dy"]))
             if msg.get("dx"):
-                ev.append(_mouse(HWHEEL, data=round(float(msg["dx"]) * 120)))
-            if ev:
-                _send(*ev)
+                self._wheel("x", HWHEEL, float(msg["dx"]))
         elif t == "key":
             vk = _vk(msg["k"])
             if "down" in msg:

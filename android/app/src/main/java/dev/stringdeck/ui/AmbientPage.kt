@@ -1,5 +1,24 @@
 package dev.stringdeck.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import dev.stringdeck.data.Place
+import kotlin.math.abs
 import android.os.Build
 import dev.stringdeck.ui.theme.tempState
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,6 +122,8 @@ import kotlin.math.roundToInt
 private const val GIB = 1024.0 * 1024 * 1024
 
 object HomePage {
+    /** The page last shown, so waking from the power saver returns to it. */
+    var last = 0
     var progress by mutableFloatStateOf(0f)
     /** The ambient page's buttons are showing (in wallpaper-only mode they hide until the screen is touched). */
     var chrome by mutableStateOf(true)
@@ -113,11 +134,10 @@ object HomePage {
 /** Home and, a swipe below it (or beside it), the ambient page. Swiping is off while Home's tiles are being arranged. */
 @Composable
 fun HomePager(editing: Boolean, horizontal: Boolean, home: @Composable () -> Unit, ambient: @Composable (goHome: () -> Unit) -> Unit) {
-    var saved by rememberSaveable { mutableStateOf(0) }
-    val pager = rememberPagerState(initialPage = saved) { 2 }
+    val pager = rememberPagerState(initialPage = HomePage.last) { 2 }
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect {
-            HomePage.progress = it.coerceIn(0f, 1f); saved = pager.currentPage
+            HomePage.progress = it.coerceIn(0f, 1f); HomePage.last = pager.currentPage
         }
     }
     DisposableEffect(Unit) { onDispose { HomePage.progress = 0f; HomePage.chrome = true; HomePage.locked = false } }
@@ -162,7 +182,9 @@ fun AmbientBackdrop(a: Ambient, modifier: Modifier) {
         // so they read over any wallpaper. It fades out before every edge, so it never shows as a box.
         if (a.showClock || a.showDate || a.showStats) Box(
             Modifier.fillMaxSize().drawBehind {
-                val corner = androidx.compose.ui.geometry.Offset(size.width * 0.2f, size.height)
+                // It follows the clock (or the readings) when they were moved.
+                val at = listOf("clock", "stats").map { a.place(it) }.firstOrNull { it.placed }
+                val corner = androidx.compose.ui.geometry.Offset(size.width * (at?.x ?: 0.2f), size.height * (at?.let { 0.15f + it.y * 0.85f } ?: 1f))
                 drawRect(Brush.radialGradient(
                     0f to Color.Black.copy(alpha = 0.6f), 0.5f to Color.Black.copy(alpha = 0.3f), 1f to Color.Transparent,
                     center = corner, radius = size.width * 0.6f))
@@ -181,6 +203,8 @@ fun AmbientPage(
     send: Send, pickPhoto: (android.net.Uri) -> Unit, requestWallpaper: () -> Unit, goHome: () -> Unit,
 ) {
     var customising by rememberSaveable { mutableStateOf(false) }
+    var arranging by remember { mutableStateOf(false) }
+    val rects = remember { mutableStateMapOf<String, Rect>() }   // where each thing on the page is now, in px
     val now = rememberNow()
     val shadow = Shadow(Color.Black.copy(alpha = 0.7f), offset = androidx.compose.ui.geometry.Offset(0f, 4f), blurRadius = 28f)
     val strings = a.source == "strings"
@@ -196,8 +220,7 @@ fun AmbientPage(
     val arrived = HomePage.progress > 0.99f
     LaunchedEffect(arrived) { if (arrived) pokes++ }
     LaunchedEffect(chrome) { HomePage.chrome = chrome }
-    LaunchedEffect(customising) { HomePage.locked = customising && strings }
-    LaunchedEffect(strings) { HomePage.locked = customising && strings }
+    LaunchedEffect(customising, strings, arranging) { HomePage.locked = arranging || customising && strings }
     Box(
         Modifier.fillMaxSize().pointerInput(strings) {
             // See every touch first (without taking it): it shows the buttons and plucks the strings.
@@ -209,31 +232,44 @@ fun AmbientPage(
             }
         },
     ) {
-        Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)) {
-            val music = a.showMedia && media.active && media.title.isNotBlank()
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = if (music) 392.dp else 0.dp)) {
-                // The date, small and spaced out, over the clock.
-                if (a.showDate) Text(DateTimeFormatter.ofPattern("EEEE  ·  d MMMM").format(now).uppercase(),
-                    style = T.label.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
-                    color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-                if (a.showClock) BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    // As big as fits beside the music card: the pixel and LCD digits are wider than the clean ones.
-                    val time = clockText(now)
-                    val size = minOf(176f, (maxWidth.value - 96f) / (time.length * 0.6f))
+        val music = a.showMedia && media.active && media.title.isNotBlank()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val pageW = maxWidth.value
+            val time = clockText(now)
+            // As big as fits: beside the music card while both are in their own places, or alone once it was moved.
+            fun clockSize(beside: Boolean) = minOf(176f, (pageW - 48f - 96f - (if (beside) 392f else 0f)) / (time.length * 0.6f)).coerceAtLeast(48f)
+            val beside = music && !a.place("media").placed
+            val items = buildList<Pair<String, @Composable () -> Unit>> {
+                if (a.showStats && s != null) add("stats" to { Instruments(s, if (beside && !a.place("stats").placed) 3 else 4, shadow, Modifier) })
+                if (a.showClock) add("clock" to {
+                    val size = clockSize(beside && !a.place("clock").placed)
+                    val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
                     Row(verticalAlignment = Alignment.Bottom) {
-                        val weight = if (a.clock == "bold") FontWeight.Bold else FontWeight.Light
                         Digits(time, T.display(size, a.digits, weight).copy(shadow = shadow), Color.White, ghost = 0.07f)
                         // Seconds, small and in the accent: the page is alive without moving anything big.
                         Digits("%02d".format(now.second), T.display(size * 0.3f, a.digits, weight).copy(shadow = shadow), C.accent, ghost = 0.12f,
                             modifier = Modifier.padding(start = 16.dp, bottom = (size * 0.06f).dp))
                     }
-                }
-                if (a.showStats && s != null) Instruments(s, if (music) 3 else 4, shadow,
-                    Modifier.padding(start = 4.dp, top = if (a.showClock || a.showDate) 24.dp else 0.dp))
+                })
+                // The date, small and spaced out, over the clock.
+                if (a.showDate) add("date" to {
+                    Text(DateTimeFormatter.ofPattern("EEEE  ·  d MMMM").format(now).uppercase(),
+                        style = T.label.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.SemiBold, shadow = shadow),
+                        color = Color.White.copy(alpha = 0.8f), maxLines = 1, softWrap = false)
+                })
+                if (music) add("media" to { MediaPill(media, art, send, Modifier) })
             }
-            if (music) {
-                MediaPill(media, art, send, Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp))
-            }
+            PlacedItems(a, items, rects)
+            if (arranging) ArrangeOverlay(a, rects, items.map { it.first },
+                freeze = {
+                    // The first move pins everything where it is, so nothing else shifts to fill the gap.
+                    val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
+                    val clockGrows = if (beside && !a.place("clock").placed) clockSize(true) / clockSize(false) else 1f
+                    items.forEach { (id, _) ->
+                        val p = a.place(id); val r = rects[id]
+                        if (!p.placed && r != null) a.setPlace(id, Place(r.center.x / w, r.center.y / h, p.scale * if (id == "clock") clockGrows else 1f))
+                    }
+                }) { arranging = false; a.savePlaces() }
         }
         // Customising: a tap anywhere off the card closes it; dragging moves the strings.
         if (customising) Box(
@@ -245,15 +281,175 @@ fun AmbientPage(
                     }
                 },
         )
-        AnimatedVisibility(chrome || customising, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 24.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility((chrome || customising) && !arranging, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 24.dp), enter = fadeIn(), exit = fadeOut()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton(if (a.swipe == "horizontal") Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.Outlined.KeyboardArrowUp, "Home", onClick = goHome)
                 GlassButton(Icons.Outlined.Palette, "Customise") { customising = !customising }
             }
         }
         AnimatedVisibility(customising, Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 24.dp, bottom = 16.dp), enter = fadeIn(), exit = fadeOut()) {
-            CustomiseCard(a, pickPhoto, requestWallpaper) { customising = false }
+            CustomiseCard(a, rects, pickPhoto, requestWallpaper, arrange = { customising = false; arranging = true }) { customising = false }
         }
+    }
+}
+
+/**
+ * The things on the page, each at its own size. Those moved by hand sit where they were put; the rest keep their
+ * places: readings, clock and date stacked up from the bottom left, music at the bottom right.
+ */
+@Composable
+private fun PlacedItems(a: Ambient, items: List<Pair<String, @Composable () -> Unit>>, rects: MutableMap<String, Rect>) {
+    val density = LocalDensity.current
+    Layout(content = {
+        items.forEach { (id, body) ->
+            // Scaled by its own density, not stretched: text and bars stay sharp at any size.
+            key(id) {
+                CompositionLocalProvider(LocalDensity provides Density(density.density * a.place(id).scale, density.fontScale)) { Box { body() } }
+            }
+        }
+    }) { measurables, cons ->
+        val placed = measurables.map { it.measure(Constraints()) }
+        val w = cons.maxWidth; val h = cons.maxHeight
+        layout(w, h) {
+            var bottom = h - 16.dp.roundToPx()
+            items.forEachIndexed { i, (id, _) ->
+                val p = placed[i]
+                val at = a.place(id)
+                val x: Int; val y: Int
+                if (at.placed) {
+                    x = middle(at.x * w, p.width, w); y = middle(at.y * h, p.height, h)
+                } else if (id == "media") {
+                    x = w - 24.dp.roundToPx() - p.width; y = h - 20.dp.roundToPx() - p.height
+                } else {
+                    x = 28.dp.roundToPx(); y = bottom - p.height
+                    bottom = y - (if (id == "stats") 24.dp else 12.dp).roundToPx()
+                }
+                p.place(x, y)
+                val r = Rect(x.toFloat(), y.toFloat(), (x + p.width).toFloat(), (y + p.height).toFloat())
+                if (rects[id] != r) rects[id] = r
+            }
+            (rects.keys - items.map { it.first }.toSet()).forEach { rects.remove(it) }
+        }
+    }
+}
+
+/** The left (or top) edge that puts something [size] long with its middle at [mid], kept inside 0..[full]. */
+private fun middle(mid: Float, size: Int, full: Int): Int =
+    if (size >= full) (full - size) / 2 else (mid - size / 2f).roundToInt().coerceIn(0, full - size)
+
+/**
+ * Moving things around on the page: drag one to move it, pinch or drag its corner to scale it. It catches on the
+ * middle of the page, and on the middle of the others. The bar's − and + do the same for the chosen one.
+ */
+@Composable
+private fun ArrangeOverlay(a: Ambient, rects: Map<String, Rect>, ids: List<String>, freeze: () -> Unit, done: () -> Unit) {
+    var chosen by remember { mutableStateOf(ids.firstOrNull { it == "clock" } ?: ids.firstOrNull()) }
+    var guideX by remember { mutableStateOf<Float?>(null) }
+    var guideY by remember { mutableStateOf<Float?>(null) }
+    val pin by rememberUpdatedState(freeze)
+    androidx.activity.compose.BackHandler { done() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        // Never bigger than the page.
+        fun scaled(id: String, scale: Float): Float {
+            val r = rects[id] ?: return scale
+            val now = a.place(id).scale
+            return scale.coerceAtMost(minOf(w * now / r.width.coerceAtLeast(1f), h * now / r.height.coerceAtLeast(1f))).coerceIn(Place.MIN, Place.MAX)
+        }
+        Box(Modifier.fillMaxSize().pointerInput(w, h) {
+            val grip = 28.dp.toPx()
+            val near = 12.dp.toPx()
+            val snap = 7.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val sel = chosen?.let { rects[it] }
+                val onGrip = sel != null && (down.position - sel.bottomRight).getDistance() < grip
+                val hit = if (onGrip) chosen else rects.entries.filter { it.value.inflate(near).contains(down.position) }
+                    .minByOrNull { it.value.width * it.value.height }?.key
+                if (hit != null) chosen = hit
+                val id = chosen ?: return@awaitEachGesture
+                val r0 = rects[id] ?: return@awaitEachGesture
+                var centre = r0.center
+                val reach = (down.position - centre).getDistance().coerceAtLeast(1f)
+                var scale0 = 0f
+                var changed = false
+                while (true) {
+                    val e = awaitPointerEvent()
+                    if (e.changes.none { it.pressed }) break
+                    val pan = e.calculatePan()
+                    val pinch = e.calculateZoom()
+                    e.changes.forEach { it.consume() }
+                    if (!changed) {
+                        if (pan == Offset.Zero && pinch == 1f) continue
+                        pin(); changed = true; scale0 = a.place(id).scale
+                    }
+                    val fingers = e.changes.count { it.pressed }
+                    val p = a.place(id)
+                    if (onGrip && fingers == 1) {
+                        a.setPlace(id, p.copy(scale = scaled(id, scale0 * (e.changes[0].position - r0.center).getDistance() / reach)))
+                    } else if (fingers >= 2) {
+                        a.setPlace(id, p.copy(scale = scaled(id, p.scale * pinch)))
+                    } else if (hit != null) {
+                        centre += pan
+                        val half = Offset(r0.width / 2, r0.height / 2)
+                        centre = Offset(centre.x.coerceIn(minOf(half.x, w / 2), maxOf(w - half.x, w / 2)), centre.y.coerceIn(minOf(half.y, h / 2), maxOf(h - half.y, h / 2)))
+                        val others = rects.filterKeys { it != id }.values
+                        val gx = (listOf(w / 2) + others.map { it.center.x }).firstOrNull { abs(centre.x - it) < snap }
+                        val gy = (listOf(h / 2) + others.map { it.center.y }).firstOrNull { abs(centre.y - it) < snap }
+                        guideX = gx; guideY = gy
+                        a.setPlace(id, p.copy(x = (gx ?: centre.x) / w, y = (gy ?: centre.y) / h))
+                    }
+                }
+                guideX = null; guideY = null
+                if (changed) a.savePlaces()
+            }
+        }.drawBehind {
+            guideX?.let { drawLine(C.accent2, Offset(it, 0f), Offset(it, h), 1.dp.toPx()) }
+            guideY?.let { drawLine(C.accent2, Offset(0f, it), Offset(w, it), 1.dp.toPx()) }
+            rects.forEach { (id, r) ->
+                val on = id == chosen
+                val box = r.inflate(6.dp.toPx())
+                drawRoundRect(if (on) C.accent else Color.White.copy(alpha = 0.45f), box.topLeft, box.size,
+                    CornerRadius(10.dp.toPx()), style = Stroke((if (on) 2.dp else 1.dp).toPx()))
+                if (on) {
+                    drawCircle(C.accent, 11.dp.toPx(), r.bottomRight)
+                    drawCircle(Color.White, 4.dp.toPx(), r.bottomRight)
+                }
+            }
+        })
+        // The bar keeps out of the way: at the top, or at the bottom when the chosen thing is up there.
+        val low = (chosen?.let { rects[it]?.center?.y } ?: h) < h / 2
+        val pill = RoundedCornerShape(26.dp)
+        Row(
+            Modifier.align(if (low) Alignment.BottomCenter else Alignment.TopCenter).padding(vertical = 8.dp).clip(pill)
+                .background(C.surface).border(1.dp, C.line, pill).clickable(remember { MutableInteractionSource() }, indication = null) {}
+                .padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val id = chosen
+            val name = when (id) { "clock" -> "Clock"; "date" -> "Date"; "stats" -> "PC stats"; "media" -> "Music"; else -> "Tap something" }
+            Column(Modifier.padding(start = 14.dp, end = 8.dp)) {
+                Text(name, style = T.section, color = C.textHi)
+                Text("Drag to move, pinch or drag the dot to resize", style = T.label, color = C.textMid, maxLines = 1)
+            }
+            if (id != null) {
+                val by: (Float) -> Unit = { f -> pin(); a.setPlace(id, a.place(id).let { it.copy(scale = scaled(id, it.scale * f)) }); a.savePlaces() }
+                RoundKey(Icons.Outlined.Remove, "Smaller") { by(1 / 1.1f) }
+                Text("${(a.place(id).scale * 100).roundToInt()}%", style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textHi)
+                RoundKey(Icons.Outlined.Add, "Bigger") { by(1.1f) }
+            }
+            Choice("Reset", false) { a.resetPlaces() }
+            Choice("Done", true, onClick = done)
+        }
+    }
+}
+
+@Composable
+private fun RoundKey(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(C.surfaceHi).border(1.dp, C.line, CircleShape)
+        .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = label, tint = C.textHi, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -333,7 +529,7 @@ private fun MediaPill(m: MediaState, art: ImageBitmap?, send: Send, modifier: Mo
 /** Wallpaper, veil, blur, clock style and what shows on the page. Kept on this phone. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CustomiseCard(a: Ambient, pickPhoto: (android.net.Uri) -> Unit, requestWallpaper: () -> Unit, close: () -> Unit) {
+private fun CustomiseCard(a: Ambient, rects: Map<String, Rect>, pickPhoto: (android.net.Uri) -> Unit, requestWallpaper: () -> Unit, arrange: () -> Unit, close: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(pickPhoto) }
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -379,6 +575,20 @@ private fun CustomiseCard(a: Ambient, pickPhoto: (android.net.Uri) -> Unit, requ
             Choice("Wallpaper only", a.wallOnly) { a.wallpaperOnly(!a.wallOnly) }
         }
         if (a.wallOnly) Text("Only the wallpaper shows. Tap the screen to bring the buttons back.", style = T.label, color = C.textLow)
+        if (!a.wallOnly) {
+            Text("Size and place", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+            listOf(Triple("clock", "Clock", a.showClock), Triple("date", "Date", a.showDate), Triple("stats", "PC stats", a.showStats),
+                Triple("media", "Music", a.showMedia)).filter { it.third }.forEach { (id, name, _) ->
+                val p = a.place(id)
+                LabelledSlider(name, (p.scale - Place.MIN) / (Place.MAX - Place.MIN) * 100f, true, "${(p.scale * 100).roundToInt()}%") {
+                    a.setPlace(id, p.copy(scale = Place.MIN + it / 100f * (Place.MAX - Place.MIN))); a.savePlaces()
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Move on the screen", false, Icons.Outlined.OpenWith, onClick = arrange)
+                if (a.anyPlaced) Choice("Reset", false) { a.resetPlaces() }
+            }
+        }
         if (a.showClock) {
             Text("Clock font", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -540,7 +750,7 @@ private fun Swatch(name: String, on: Boolean, fill: Brush, onClick: () -> Unit) 
 }
 
 @Composable
-private fun Choice(text: String, on: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
+internal fun Choice(text: String, on: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Box(
         Modifier.heightIn(min = 40.dp).clip(shape).background(if (on) C.accent.copy(alpha = 0.22f) else C.surfaceHi)

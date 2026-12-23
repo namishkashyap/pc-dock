@@ -1,5 +1,10 @@
 package dev.stringdeck.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.outlined.LightMode
+import dev.stringdeck.ui.theme.DefaultTiles
+import dev.stringdeck.ui.theme.ClassicTiles
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -99,6 +104,7 @@ val TileNames = mapOf(
     "hero" to "Big reading", "cpu" to "CPU", "gpu" to "GPU", "memory" to "Memory", "disk" to "Disk",
     "network" to "Network", "battery" to "Battery", "volume" to "Volume", "uptime" to "Up time", "pc" to "This PC",
     "clock" to "Clock", "apps" to "App keys", "actions" to "Quick actions", "media" to "Now playing", "assistant" to "Assistant",
+    "stats" to "PC readings", "sound" to "Volume and brightness", "meeting" to "Meeting",
 )
 private val TileHints = mapOf(
     "hero" to "The reading you chose on the PC, with its graph", "cpu" to "Load and temperature", "gpu" to "Temperature and load",
@@ -106,6 +112,8 @@ private val TileHints = mapOf(
     "battery" to "Charge and power", "volume" to "Tap to mute", "uptime" to "Time since the last restart",
     "pc" to "Name and connection", "clock" to "Time and date", "apps" to "Your first app keys", "actions" to "Lock, mute, play…",
     "media" to "What your PC is playing, with controls", "assistant" to "Talk to your PC: open apps, mute, ask how hot it is",
+    "stats" to "CPU, GPU, memory, disk, network and battery in one slim strip",
+    "sound" to "Sliders for the PC's sound and screen", "meeting" to "The call's mic, camera, hand and leave",
 )
 
 /** Home's edit mode, shared with the top bar (which turns into the edit bar while you arrange tiles). */
@@ -132,6 +140,7 @@ fun HomeScreen(
     media: dev.stringdeck.data.MediaState = dev.stringdeck.data.MediaState(false),
     mediaArt: ImageBitmap? = null,
     ask: (String?) -> Unit = {},
+    openMeeting: () -> Unit = {},
 ) {
     val layout = Dock.config.layout
     val editing = HomeEdit.editing
@@ -152,23 +161,34 @@ fun HomeScreen(
             onCommit = save,
             modifier = Modifier.fillMaxSize().padding(bottom = if (editing && !inTabs) 72.dp else 0.dp),
             resize = { t, w, h -> t.copy(w = w, h = h) },
-            minWidth = { if (it.id == "apps" || it.id == "media" || it.id == "assistant") 2 else 1 },
+            minWidth = { minWidth(it.id) },
         ) { t, w, h, lifted ->
             Box(Modifier.fillMaxSize()) {
-                TileBody(t, w, h, pc, s, stale, history, send, open, apps, icons, latency, editing, media, mediaArt, ask)
+                TileBody(t, w, h, pc, s, stale, history, send, open, apps, icons, latency, editing, media, mediaArt, ask, openMeeting)
                 if (editing) EditMarks(lifted) { save(layout.tiles.filter { it.id != t.id }) }
             }
         }
         if (editing && !inTabs) EditBar(Modifier.align(Alignment.BottomCenter))
-        if (HomeEdit.adding) AddTileSheet(layout.tiles, layout.gridCols, layout.gridRows, { id -> save(layout.tiles + Tile(id, defaultWidth(id), 1)) }) {
+        if (HomeEdit.adding) AddTileSheet(layout.tiles, layout.gridCols, layout.gridRows, { tiles, cols, rows ->
+            Dock.config = Dock.config.copy(layout = Dock.config.layout.copy(tiles = tiles, gridCols = cols, gridRows = rows))
+            send("set_tiles", mapOf("tiles" to JSONArray(tiles.map { JSONObject().put("id", it.id).put("w", it.w).put("h", it.h) }),
+                "cols" to cols, "rows" to rows))
+        }, { id -> save(layout.tiles + Tile(id, defaultWidth(id), 1)) }) {
             HomeEdit.adding = false
         }
     }
 }
 
+private fun minWidth(id: String) = when (id) {
+    "stats" -> 3
+    "apps", "media", "assistant", "sound", "meeting" -> 2
+    else -> 1
+}
+
 private fun defaultWidth(id: String) = when (id) {
+    "stats" -> 4
     "apps", "assistant" -> 3
-    "hero", "clock", "media", "actions" -> 2
+    "hero", "clock", "media", "actions", "sound", "meeting" -> 2
     else -> 1
 }
 
@@ -206,7 +226,7 @@ fun EditBar(modifier: Modifier, floating: Boolean = true) {
 }
 
 @Composable
-private fun AddTileSheet(tiles: List<Tile>, cols: Int, rows: Int, add: (String) -> Unit, close: () -> Unit) {
+private fun AddTileSheet(tiles: List<Tile>, cols: Int, rows: Int, use: (List<Tile>, Int, Int) -> Unit, add: (String) -> Unit, close: () -> Unit) {
     val missing = TileIds.filter { id -> tiles.none { it.id == id } }
     Scrim(close) {
         Card(Modifier.fillMaxWidth(0.8f).fillMaxHeight(0.86f), padding = 20.dp) {
@@ -214,7 +234,12 @@ private fun AddTileSheet(tiles: List<Tile>, cols: Int, rows: Int, add: (String) 
                 Text("Add a tile", style = T.title, color = C.textHi, modifier = Modifier.weight(1f))
                 IconButton(Icons.Outlined.Close, "Close", close)
             }
-            Text("It goes in the first free space. Make a tile smaller if there is no room.", style = T.text, color = C.textMid)
+            Text("Ready-made layouts (these replace the tiles you have now)", style = T.text, color = C.textMid)
+            Row(Modifier.padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Controls first", tiles == DefaultTiles) { use(DefaultTiles, 6, 4); close() }
+                Choice("Big readings", tiles == ClassicTiles) { use(ClassicTiles, 5, 3); close() }
+            }
+            Text("Or add one tile. It goes in the first free space. Make a tile smaller if there is no room.", style = T.text, color = C.textMid)
             Spacer(Modifier.height(12.dp))
             if (missing.isEmpty()) Text("Every tile is already on Home.", style = T.body, color = C.textMid)
             LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,12 +263,16 @@ private fun TileBody(
     t: Tile, w: Int, h: Int, pc: Welcome, s: Stats?, stale: Boolean, history: Map<String, List<Float>>,
     send: Send, open: (String) -> Unit, apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, latency: Int?, editing: Boolean,
     media: dev.stringdeck.data.MediaState, mediaArt: ImageBitmap?, ask: (String?) -> Unit,
+    openMeeting: () -> Unit,
 ) {
     fun tap(f: (() -> Unit)?): (() -> Unit)? = if (editing) null else f
     when (t.id) {
         "hero" -> HeroTile(pc, s, stale, history, w, h, tap(if ("processes" in Dock.config.layout.pages) ({ open("processes") }) else null))
         "pc" -> PcTile(pc, stale, latency, w, tap { open("settings") })
         "clock" -> ClockTile(w, h)
+        "stats" -> StatsStrip(s, stale, send, open, tap(if ("processes" in Dock.config.layout.pages) ({ open("processes") }) else null))
+        "sound" -> SoundTile(s, send, h, editing)
+        "meeting" -> MeetingTile(s, send, h, editing, openMeeting)
         "media" -> NowPlayingCard(media, mediaArt, send, Modifier.fillMaxSize(), cells = h, editing = editing)
         "apps" -> AppKeys(apps, icons, send, open, h, editing)
         "actions" -> ActionKeys(s, send, w, h, editing)
@@ -563,6 +592,73 @@ private fun FullReadout(r: Readout, w: Int, h: Int, history: Map<String, List<Fl
     }
 }
 
+/** Every reading in one row: name, number and a thin bar each. A tap opens what is running on the PC. */
+@Composable
+private fun StatsStrip(s: Stats?, stale: Boolean, send: Send, open: (String) -> Unit, onClick: (() -> Unit)?) {
+    Card(Modifier.fillMaxSize(), onClick = onClick, padding = 0.dp) {
+        val items = if (s == null) emptyList() else listOf("cpu", "gpu", "memory", "disk", "network", "battery").mapNotNull { readout(it, s, stale, send, open) }
+        if (items.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) { Text("Reading the PC…", style = T.text, color = C.textMid) }
+            return@Card
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            items.forEach { r ->
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (r.lines.isNotEmpty()) Column {
+                            r.lines.forEachIndexed { i, (icon, text) ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(icon, if (i == 0) "Download" else "Upload", tint = if (i == 0) C.accent else C.accent2, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(text, style = T.text.copy(fontFeatureSettings = "tnum"), color = r.color, maxLines = 1)
+                                }
+                            }
+                        } else {
+                            Text(r.label, style = T.label, color = if (r.word.isNotEmpty()) wordColor(r.word) else C.textMid, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            // Memory and disk as a share: it fits, and the bar under it says the same.
+                            val share = if (r.label == "Memory" || r.label.startsWith("Disk")) r.fraction else null
+                            Text(share?.let { "${(it * 100).roundToInt()}" } ?: r.value, modifier = Modifier.padding(start = 6.dp),
+                                style = T.section.copy(fontSize = T.body.fontSize, fontFeatureSettings = "tnum"), color = r.color, maxLines = 1)
+                            Text(if (share != null) "%" else if (r.label == "CPU") "% ${if (r.detail.endsWith("Hz")) "" else r.detail}".trimEnd() else r.unit,
+                                style = T.label, color = C.textMid, maxLines = 1)
+                        }
+                    }
+                    if (r.fraction != null) { Spacer(Modifier.height(4.dp)); Meter(r.fraction, color = r.barColor) }
+                }
+            }
+        }
+    }
+}
+
+/** The PC's sound and, when it can be set, its screen brightness. The icon beside the volume mutes. */
+@Composable
+private fun SoundTile(s: Stats?, send: Send, cells: Int, editing: Boolean) {
+    val muted = s?.muted == true
+    Card(Modifier.fillMaxSize(), padding = if (cells <= 1) 8.dp else 12.dp) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+            if (cells >= 2) Text(if (muted) "Sound is muted" else "PC sound", style = T.section, color = C.textHi, maxLines = 1)
+            LiveSlider("Volume", s?.volume, enabled = !editing && s?.volume != null, lead = {
+                val view = androidx.compose.ui.platform.LocalView.current
+                Box(
+                    Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape).background(if (muted) C.hot.copy(alpha = 0.2f) else C.surface)
+                        .border(1.dp, if (muted) C.hot else C.line, CircleShape)
+                        .clickable(enabled = !editing, role = Role.Button) { tap(view); send("toggle_mute", emptyMap()) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (muted) "Unmute the PC" else "Mute the PC",
+                        tint = if (muted) C.hot else C.textHi, modifier = Modifier.size(22.dp))
+                }
+            }) { send("volume", mapOf("level" to it)) }
+            if (cells >= 2 && s?.brightness != null) LiveSlider("Brightness", s.brightness, enabled = !editing, lead = {
+                Box(Modifier.padding(end = 8.dp).size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.LightMode, "Screen brightness", tint = C.textMid, modifier = Modifier.size(22.dp))
+                }
+            }) { send("brightness", mapOf("level" to it)) }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- key rows
 
 /** Your first app keys as their own tiles, then "All apps". Taps launch on the PC (not while editing). */
@@ -572,6 +668,10 @@ private fun AppKeys(apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, s
         val perRow = ((maxWidth + S.gap) / (96.dp + S.gap)).toInt().coerceAtLeast(2)
         val slots = perRow * rows
         val showAll = "apps" in Dock.config.layout.pages
+        // The icon gives way to the name on a short row, so big text is never cut off.
+        val rowH = (maxHeight - S.gap * (rows - 1)) / rows
+        val nameH = with(androidx.compose.ui.platform.LocalDensity.current) { T.label.lineHeight.toDp() }
+        val iconSize = (rowH - 16.dp - 6.dp - nameH).coerceIn(20.dp, 34.dp)
         val n = (if (showAll) slots - 1 else slots).coerceAtMost(apps.size)
         val keys = apps.take(n).mapIndexed { i, a -> a to { if (!editing) send("launch", mapOf("index" to i)) } } +
             (if (showAll) listOf(LauncherItem("All apps", "key", null, null) to { if (!editing) open("apps") }) else emptyList())
@@ -579,7 +679,7 @@ private fun AppKeys(apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, s
             keys.chunked(perRow).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
                     row.forEach { (item, go) ->
-                        AppKey(item, item.icon?.let { icons[it] }, go, Modifier.weight(1f).fillMaxHeight(), iconSize = 34.dp)
+                        AppKey(item, item.icon?.let { icons[it] }, go, Modifier.weight(1f).fillMaxHeight(), iconSize = iconSize)
                     }
                     repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -616,7 +716,9 @@ private fun ActionKeys(s: Stats?, send: Send, cols: Int, rows: Int, editing: Boo
         actions.chunked(perRow).forEach { row ->
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
                 row.forEach { a ->
-                    ActionTile(a.icon, a.label, { if (!editing) send(a.action, emptyMap()) }, Modifier.weight(1f).fillMaxHeight(),
+                    // Four beside each other are narrow: the short name fits, and a screen reader still says the whole one.
+                    val short = if (!list && perRow >= 2 * cols) when (a.action) { "play_pause" -> "Play"; "screen_off" -> "Off"; else -> a.label } else a.label
+                    ActionTile(a.icon, short, { if (!editing) send(a.action, emptyMap()) }, Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = a.label },
                         toggled = a.toggled, stacked = !list)
                 }
                 repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
