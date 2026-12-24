@@ -29,6 +29,13 @@ def _open() -> bool:
     return False
 
 
+def _close():
+    try:
+        wcb.CloseClipboard()
+    except Exception:  # Windows already took it back
+        pass
+
+
 def read_text():
     """The clipboard's text, or None if it holds no text, too much, or something marked private."""
     if not _open():
@@ -52,7 +59,7 @@ def read_text():
     except Exception:
         return None
     finally:
-        wcb.CloseClipboard()
+        _close()
 
 
 def write_text(text: str) -> None:
@@ -62,4 +69,4 @@ def write_text(text: str) -> None:
         wcb.EmptyClipboard()
         wcb.SetClipboardData(wcb.CF_UNICODETEXT, text)
     finally:
-        wcb.CloseClipboard()
+        _close()

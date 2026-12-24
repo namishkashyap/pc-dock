@@ -181,7 +181,7 @@ class Assistant:
         if re.fullmatch(r"(?:max(?:imum)?|full) volume", c):
             return await self._level(client, r, "volume", vol, 100)
 
-        bright = a.sensors.brightness
+        bright = a.brightness.level
         m = re.fullmatch(r"(?:set |change |put |turn )?(?:the )?(?:screen )?brightness (?:to |at )?(\d{1,3}) ?%?", c)
         if m:
             return await self._level(client, r, "brightness", bright, int(m.group(1)))

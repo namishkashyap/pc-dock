@@ -149,7 +149,11 @@ object S {
     val radius get() = Dock.config.look.radius.dp
     val compact get() = Dock.config.layout.compact
     val pad get() = if (compact) 16.dp else 24.dp
-    val gap get() = if (compact) 8.dp else 12.dp
+    val gap get() = if (compact || short) 8.dp else 12.dp
+    /** A screen under 385 dp high (a phone with large display size): bars and gaps get slimmer so every tile keeps its text. */
+    var short by mutableStateOf(false)
+    val bar get() = if (short) 54.dp else 64.dp
+    val padV get() = if (short) 6.dp else 16.dp
     val tileHeight get() = if (compact) 56.dp else 64.dp
 }
 

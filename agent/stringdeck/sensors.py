@@ -36,14 +36,11 @@ class SensorThread(threading.Thread):
         self.cpu_temp = None
         self.cpu_clock = None
         self.gpu = None
-        self.brightness = None
         self.temp_source = None
         self.nvidia_smi = shutil.which("nvidia-smi") or (
             r"C:\Windows\System32\nvidia-smi.exe" if os.path.exists(r"C:\Windows\System32\nvidia-smi.exe") else None)
         self._lhm = None
         self._acpi = None
-        self._wmi = None
-        self._tick = 0
         # Set while someone is connected: with no phone and no app to show the readings, the thread rests.
         self.wanted = threading.Event()
 
@@ -58,7 +55,6 @@ class SensorThread(threading.Thread):
                 self._read()
             except Exception as e:  # keep the thread alive whatever a sensor does
                 print(f"[sensors] {e}")
-            self._tick += 1
             time.sleep(2)
 
     def _read(self):
@@ -67,8 +63,6 @@ class SensorThread(threading.Thread):
             self._read_acpi()
             if self.gpu_polling and self.nvidia_smi:
                 self._read_nvidia()
-        if self._tick % 5 == 0:
-            self._read_brightness()
 
     def _read_lhm(self) -> bool:
         try:
@@ -141,16 +135,6 @@ class SensorThread(threading.Thread):
         except Exception:
             pass
 
-    def _read_brightness(self):
-        try:
-            if self._wmi is None:
-                self._wmi = self._connect("root\\wmi")
-            for m in self._wmi.ExecQuery("SELECT CurrentBrightness FROM WmiMonitorBrightness"):
-                self.brightness = int(m.CurrentBrightness)
-                return
-        except Exception:
-            self.brightness = None
-
 
 class Stats:
     def __init__(self, sensors: SensorThread):
@@ -163,7 +147,7 @@ class Stats:
         self.cores = psutil.cpu_count()
         self.system_drive = os.environ.get("SystemDrive", "C:")
 
-    def snapshot(self, audio=None) -> dict:
+    def snapshot(self, audio=None, brightness=None) -> dict:
         now = time.monotonic()
         net = psutil.net_io_counters()
         dt = max(now - self._net_t, 0.001)
@@ -188,7 +172,7 @@ class Stats:
             "battery": {"percent": bat.percent, "plugged": bat.power_plugged} if bat else None,
             "uptime": int(time.time() - psutil.boot_time()),
             "temp_source": s.temp_source,
-            "brightness": s.brightness,
+            "brightness": brightness,
             "audio": audio,
         }
 

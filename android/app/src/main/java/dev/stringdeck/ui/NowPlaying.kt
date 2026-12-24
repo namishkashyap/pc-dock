@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.stringdeck.data.MediaState
 import dev.stringdeck.ui.theme.C
+import dev.stringdeck.ui.theme.S
 import dev.stringdeck.ui.theme.T
 import kotlinx.coroutines.delay
 
@@ -177,14 +178,15 @@ private fun NowPlayingStrip(m: MediaState, art: ImageBitmap?, act: (String, Map<
             Box(Modifier.fillMaxHeight().aspectRatio(1f)) { ArtBox(art, null) }
             Column(Modifier.padding(horizontal = 10.dp).weight(1f)) {
                 Text(m.title.ifBlank { m.app }, style = T.section, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(m.artist.ifBlank { m.app }, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!S.short) Text(m.artist.ifBlank { m.app }, style = T.label, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            val key = if (S.short) 34.dp else 44.dp
             Transport(if (m.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (m.playing) "Pause" else "Play",
-                m.canPlayPause, primary = true, size = 44.dp) { act("media_toggle", emptyMap()) }
-            if (m.canNext) Transport(Icons.Outlined.SkipNext, "Next", true, size = 44.dp) { act("media_next", emptyMap()) }
+                m.canPlayPause, primary = true, size = key) { act("media_toggle", emptyMap()) }
+            if (m.canNext) Transport(Icons.Outlined.SkipNext, "Next", true, size = key) { act("media_next", emptyMap()) }
         }
         if (m.dur > 0) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(if (S.short) 2.dp else 6.dp))
             Meter((pos / m.dur).toFloat(), Modifier.fillMaxWidth())
         }
     }

@@ -95,6 +95,7 @@ import dev.stringdeck.data.Conn
 import dev.stringdeck.data.DockViewModel
 import dev.stringdeck.data.Notice
 import dev.stringdeck.ui.theme.C
+import dev.stringdeck.ui.theme.S
 import dev.stringdeck.ui.theme.Dock
 import dev.stringdeck.ui.theme.T
 import kotlinx.coroutines.delay
@@ -171,6 +172,8 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val select0: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
     val cfg = Dock.config
     val safe = rememberSafeEdges()
+    val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 385
+    if (S.short != short) S.short = short
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
     val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Focus || it == Dest.More || it.id in cfg.layout.pages }
@@ -291,9 +294,9 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                         sections.forEach { m -> add(MenuItem(m.label, m.icon, dest == Dest.More && section == m) { moreId = m.id; select(Dest.More) }) }
                     }
                     Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxWidth().height(64.dp).alpha(barAlpha)) {
+                        Box(Modifier.fillMaxWidth().height(S.bar).alpha(barAlpha)) {
                             if (HomeEdit.editing && dest == Dest.Home) {
-                                EditBar(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)
+                                EditBar(Modifier.fillMaxWidth().height(S.bar).padding(start = 16.dp, end = 24.dp, top = 8.dp), floating = false)
                             } else if (barAlpha > 0.02f) TopTabs(
                                 tabs = listOf(Dest.Home, Dest.Focus).filter { it in dests }, dest = dest, onSelect = select,
                                 here = if (dest == Dest.More) section.label else dest.label, menuOpen = menuOpen, openMenu = { menuOpen = !menuOpen },
@@ -412,7 +415,7 @@ private fun FloatingNav(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit,
 private fun TopTabs(tabs: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, here: String, menuOpen: Boolean, openMenu: () -> Unit,
                     live: Boolean, assistant: () -> Unit, timer: @Composable () -> Unit = {}) {
     val now = rememberNow()
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(S.bar).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         tabs.forEach { d -> TabPill(d.label, d == dest) { onSelect(d) } }
         if (dest !in tabs) TabPill(here, true) { openMenu() }
         Spacer(Modifier.width(4.dp))

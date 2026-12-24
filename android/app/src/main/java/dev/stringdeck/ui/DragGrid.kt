@@ -42,6 +42,11 @@ import dev.stringdeck.ui.theme.S
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+/** True while a finger is on a slider. */
+object SliderTouch {
+    var held = false
+}
+
 /** Where a tile sits: column [x], row [y], [w] x [h] cells. */
 data class Cell(val x: Int, val y: Int, val w: Int, val h: Int)
 
@@ -136,7 +141,7 @@ fun <T> DragGrid(
                             }
                             true
                         }
-                        if (early != null) return@awaitEachGesture
+                        if (early != null || SliderTouch.held) return@awaitEachGesture // a finger resting on a slider is not a hold on the tile
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         startEdit.value()
                     } else if (!sizing) {

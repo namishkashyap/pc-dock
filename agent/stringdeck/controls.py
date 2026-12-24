@@ -20,62 +20,99 @@ def press(vk: int) -> None:
 
 # ---------- sound ----------
 
-class Audio:
-    """Master volume of the default output device (pycaw). Call from one thread only."""
+class Audio(threading.Thread):
+    """Master volume of the output Windows plays through now (pycaw), on its own thread: asking Windows can take 0.1 s
+    and more, and a slider sends many levels in a row, so callers never wait and only the newest level is applied."""
 
-    def __init__(self):
-        self._ep = None
+    def __init__(self, wanted: threading.Event):
+        super().__init__(daemon=True, name="audio")
+        self._wanted = wanted   # set while a phone or the app is connected
+        self._state = None
+        self._level = self._mute = None   # what was asked for and not done yet
+        self._lock = threading.Lock()
+        self._go = threading.Event()
+        self._ep = self._id = self._enum = None
 
-    def _endpoint(self):
-        if self._ep is None:
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-            dev = AudioUtilities.GetSpeakers()
-            ep = getattr(dev, "EndpointVolume", None)
-            if ep is None:
-                from ctypes import POINTER, cast
-                from comtypes import CLSCTX_ALL
-                ep = cast(dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None), POINTER(IAudioEndpointVolume))
-            self._ep = ep
-        return self._ep
-
-    def reset(self):
-        self._ep = None
+    # ---- for everyone else: answers at once
 
     def state(self):
-        try:
-            ep = self._endpoint()
-            return {"volume": round(ep.GetMasterVolumeLevelScalar() * 100), "muted": bool(ep.GetMute())}
-        except Exception:
-            self._ep = None
-            return None
+        """{"volume", "muted"}, or None when there is no sound output."""
+        return dict(self._state) if self._state else None
 
     def set_volume(self, level: float):
-        self._endpoint().SetMasterVolumeLevelScalar(max(0.0, min(1.0, level / 100)), None)
-        if level > 0 and self._endpoint().GetMute():
-            self._endpoint().SetMute(0, None)
+        with self._lock:
+            if self._state is None:
+                raise RuntimeError("This PC has no sound output right now")
+            self._level = max(0, min(100, round(level)))
+            if self._level > 0 and (self._state["muted"] or self._mute is not None):
+                self._mute = False
+            self._state = {"volume": self._level, "muted": self._state["muted"] and self._level == 0}
+        self._go.set()
 
     def toggle_mute(self):
+        with self._lock:
+            if self._state is None:
+                raise RuntimeError("This PC has no sound output right now")
+            self._mute = not self._state["muted"]
+            self._state = {**self._state, "muted": self._mute}
+        self._go.set()
+
+    def look(self):
+        """Something else changed the sound (a volume key): read it again now."""
+        self._go.set()
+
+    # ---- the thread
+
+    def run(self):
+        import pythoncom
+        pythoncom.CoInitialize()
+        while True:
+            self._wanted.wait()
+            try:
+                self._turn()
+            except Exception as e:  # headphones came or went: start again from the default output
+                self._ep = self._id = self._enum = None
+                try:
+                    self._turn()
+                except Exception:
+                    print(f"[audio] {e}")
+                    with self._lock:
+                        self._state = self._level = self._mute = None
+            self._go.wait(1)
+
+    def _turn(self):
+        with self._lock:
+            level, mute = self._level, self._mute
+            self._go.clear()
         ep = self._endpoint()
-        ep.SetMute(0 if ep.GetMute() else 1, None)
+        if level is not None:
+            ep.SetMasterVolumeLevelScalar(level / 100, None)
+        if mute is not None:
+            ep.SetMute(int(mute), None)
+        now = {"volume": round(ep.GetMasterVolumeLevelScalar() * 100), "muted": bool(ep.GetMute())}
+        with self._lock:
+            if self._level == level:
+                self._level = None
+            if self._mute == mute:
+                self._mute = None
+            if self._level is None and self._mute is None:  # nothing newer was asked for meanwhile
+                self._state = now
+
+    def _endpoint(self):
+        from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+        if self._enum is None:
+            self._enum = AudioUtilities.GetDeviceEnumerator()
+        dev = self._enum.GetDefaultAudioEndpoint(0, 1)
+        now = dev.GetId()
+        if self._ep is None or now != self._id:  # first time, or the sound moved to other speakers
+            from ctypes import POINTER, cast
+            from comtypes import CLSCTX_ALL
+            self._ep = cast(dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None), POINTER(IAudioEndpointVolume))
+            self._id = now
+        return self._ep
 
 
 # ---------- display ----------
-
-def set_brightness(level: int) -> str:
-    import pythoncom
-    import win32com.client
-    pythoncom.CoInitialize()
-    try:
-        wmi = win32com.client.GetObject("winmgmts:{impersonationLevel=impersonate}!\\\\.\\root\\wmi")
-        methods = list(wmi.InstancesOf("WmiMonitorBrightnessMethods"))
-        if not methods:
-            return "This screen's brightness can't be changed from software"
-        for m in methods:
-            m.WmiSetBrightness(1, int(level))  # (Timeout, Brightness)
-        return f"Brightness {int(level)}%"
-    finally:
-        pythoncom.CoUninitialize()
-
 
 def screen_off() -> str:
     # SC_MONITORPOWER, 2 = off. Posted (not sent) so a hung window can't block us.

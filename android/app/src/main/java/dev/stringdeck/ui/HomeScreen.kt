@@ -2,7 +2,6 @@ package dev.stringdeck.ui
 
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material.icons.outlined.LightMode
 import dev.stringdeck.ui.theme.DefaultTiles
 import dev.stringdeck.ui.theme.ClassicTiles
 import android.text.format.DateFormat
@@ -113,7 +112,7 @@ private val TileHints = mapOf(
     "pc" to "Name and connection", "clock" to "Time and date", "apps" to "Your first app keys", "actions" to "Lock, mute, play…",
     "media" to "What your PC is playing, with controls", "assistant" to "Talk to your PC: open apps, mute, ask how hot it is",
     "stats" to "CPU, GPU, memory, disk, network and battery in one slim strip",
-    "sound" to "Sliders for the PC's sound and screen", "meeting" to "The call's mic, camera, hand and leave",
+    "sound" to "Sliders for sound and brightness: the PC's, and a slide away the phone's", "meeting" to "The call's mic, camera, hand and leave",
 )
 
 /** Home's edit mode, shared with the top bar (which turns into the edit bar while you arrange tiles). */
@@ -149,7 +148,7 @@ fun HomeScreen(
         Dock.config = Dock.config.copy(layout = Dock.config.layout.copy(tiles = tiles))
         send("set_tiles", mapOf("tiles" to JSONArray(tiles.map { JSONObject().put("id", it.id).put("w", it.w).put("h", it.h) })))
     }
-    Box(Modifier.fillMaxSize().padding(horizontal = S.pad, vertical = 16.dp)) {
+    Box(Modifier.fillMaxSize().padding(start = S.pad, end = S.pad, top = S.padV, bottom = if (S.short) 12.dp else 16.dp)) {
         DragGrid(
             items = layout.tiles,
             keyOf = { it.id },
@@ -627,34 +626,6 @@ private fun StatsStrip(s: Stats?, stale: Boolean, send: Send, open: (String) -> 
                     if (r.fraction != null) { Spacer(Modifier.height(4.dp)); Meter(r.fraction, color = r.barColor) }
                 }
             }
-        }
-    }
-}
-
-/** The PC's sound and, when it can be set, its screen brightness. The icon beside the volume mutes. */
-@Composable
-private fun SoundTile(s: Stats?, send: Send, cells: Int, editing: Boolean) {
-    val muted = s?.muted == true
-    Card(Modifier.fillMaxSize(), padding = if (cells <= 1) 8.dp else 12.dp) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-            if (cells >= 2) Text(if (muted) "Sound is muted" else "PC sound", style = T.section, color = C.textHi, maxLines = 1)
-            LiveSlider("Volume", s?.volume, enabled = !editing && s?.volume != null, lead = {
-                val view = androidx.compose.ui.platform.LocalView.current
-                Box(
-                    Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape).background(if (muted) C.hot.copy(alpha = 0.2f) else C.surface)
-                        .border(1.dp, if (muted) C.hot else C.line, CircleShape)
-                        .clickable(enabled = !editing, role = Role.Button) { tap(view); send("toggle_mute", emptyMap()) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (muted) "Unmute the PC" else "Mute the PC",
-                        tint = if (muted) C.hot else C.textHi, modifier = Modifier.size(22.dp))
-                }
-            }) { send("volume", mapOf("level" to it)) }
-            if (cells >= 2 && s?.brightness != null) LiveSlider("Brightness", s.brightness, enabled = !editing, lead = {
-                Box(Modifier.padding(end = 8.dp).size(44.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.LightMode, "Screen brightness", tint = C.textMid, modifier = Modifier.size(22.dp))
-                }
-            }) { send("brightness", mapOf("level" to it)) }
         }
     }
 }

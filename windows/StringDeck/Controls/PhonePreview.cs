@@ -494,7 +494,7 @@ public sealed class PhonePreview : UserControl
     FrameworkElement SoundTile(JsonObject? s, int h)
     {
         var col = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
-        if (h >= 2) col.Children.Add(Txt("PC sound", 14, "text", true));
+        if (h >= 2) col.Children.Add(Txt("PC  ·  Phone", 14, "text", true));
         FrameworkElement Line(string glyph, double percent)
         {
             var g = new Grid { ColumnSpacing = 12 };

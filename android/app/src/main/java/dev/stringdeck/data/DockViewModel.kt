@@ -197,7 +197,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         val request = Request.Builder().url("ws://$host:$savedPort").build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "stringdeck-android/0.5").toString())
+                webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "stringdeck-android/${dev.stringdeck.BuildConfig.VERSION_NAME}")
+                    .put("tiles", JSONArray(dev.stringdeck.ui.theme.TileIds)).toString()) // so the PC sends a Home this app can draw
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -592,7 +593,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         var socket: WebSocket? = null
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "pair_request").put("name", phone).put("app", "stringdeck-android/0.6").toString())
+                webSocket.send(JSONObject().put("type", "pair_request").put("name", phone).put("app", "stringdeck-android/${dev.stringdeck.BuildConfig.VERSION_NAME}").toString())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {

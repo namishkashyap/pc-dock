@@ -11,7 +11,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -210,16 +213,16 @@ fun ActionTile(
         else -> C.textHi
     }
     val base = modifier
-        .heightIn(min = if (stacked) S.tileHeight else 52.dp)
+        .heightIn(min = if (stacked && !S.short) S.tileHeight else 52.dp)
         .clip(shape)
         .background(fill)
         .then(if (!toggled) Modifier.border(1.dp, C.line, shape) else Modifier)
         .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) { tap(view); onClick() }
     if (stacked) {
-        Column(base.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(base.padding(horizontal = 8.dp, vertical = if (S.short) 4.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.height(4.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (S.short) 22.dp else 24.dp))
+            Spacer(Modifier.height(if (S.short) 2.dp else 4.dp))
             Text(label, style = T.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
@@ -323,7 +326,17 @@ fun DockSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modi
         valueRange = 0f..100f,
         enabled = enabled,
         interactionSource = interaction,
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(44.dp).pointerInput(enabled) {
+            if (enabled) awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                SliderTouch.held = true
+                try {
+                    while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) Unit
+                } finally {
+                    SliderTouch.held = false
+                }
+            }
+        },
         thumb = {
             Canvas(Modifier.size(22.dp)) {
                 drawCircle(stroke, radius = size.minDimension / 2)

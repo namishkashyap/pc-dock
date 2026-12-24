@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +121,13 @@ internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, lead: (@C
     LaunchedEffect(remote) {
         if (!dragging && remote != null && System.currentTimeMillis() > settleUntil) local = remote.toFloat()
     }
+    // Then show what it really is: a level the PC didn't take must not stay on the slider.
+    val latest by rememberUpdatedState(remote)
+    LaunchedEffect(settleUntil) {
+        if (settleUntil == 0L) return@LaunchedEffect
+        kotlinx.coroutines.delay(SETTLE + 100)
+        if (!dragging) latest?.let { local = it.toFloat() }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (lead != null) lead() else Text(label, style = T.text, color = C.textMid, modifier = Modifier.width(88.dp))
         DockSlider(
@@ -135,7 +143,7 @@ internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, lead: (@C
             },
             onDone = {
                 dragging = false
-                settleUntil = System.currentTimeMillis() + 1200 // let the PC catch up before following it again
+                settleUntil = System.currentTimeMillis() + SETTLE // let the PC catch up before following it again
                 onSend(local.toInt())
             },
             enabled = enabled,
@@ -145,3 +153,5 @@ internal fun LiveSlider(label: String, remote: Int?, enabled: Boolean, lead: (@C
             textAlign = TextAlign.End, modifier = Modifier.width(52.dp))
     }
 }
+
+private const val SETTLE = 1500L

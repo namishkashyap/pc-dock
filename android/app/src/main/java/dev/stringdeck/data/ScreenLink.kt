@@ -91,7 +91,7 @@ class ScreenLink(private val host: String, private val port: Int, private val co
             }
         })
         // The hello must be the first message: queue it now, before anything else can call send().
-        socket.send(JSONObject().put("type", "hello").put("code", code).put("app", "stringdeck-android/0.5")
+        socket.send(JSONObject().put("type", "hello").put("code", code).put("app", "stringdeck-android/${dev.stringdeck.BuildConfig.VERSION_NAME}")
             .put("role", "screen").toString())
         ws = socket
         scope.launch { // once a second: frame rate, bitrate, delay; and keep the clocks in step

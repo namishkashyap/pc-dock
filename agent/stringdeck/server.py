@@ -44,11 +44,11 @@ from websockets.exceptions import ConnectionClosed
 
 from . import config as config_store
 from . import apps as launcher
-from . import clipboard, controls, dockconfig, media, meeting, pcinfo, screen, wallpaper
+from . import brightness, clipboard, controls, dockconfig, media, meeting, pcinfo, screen, wallpaper
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "String Deck"
@@ -59,6 +59,7 @@ class Client:
     def __init__(self, ws, ip, app, role):
         self.ws, self.ip, self.app, self.role = ws, ip, app, role
         self.since = time.time()
+        self.tiles = None  # the Home tiles this phone's app can draw; None = an app that doesn't say
 
 
 class Agent:
@@ -67,9 +68,11 @@ class Agent:
         self.cfg["dock"] = dockconfig.validate(cfg.get("dock"))
         self.sensors = SensorThread(cfg.get("gpu_polling", True))
         self.stats = Stats(self.sensors)
-        self.audio = controls.Audio()
+        self.audio = controls.Audio(self.sensors.wanted)
+        self.brightness = brightness.Brightness(self.sensors.wanted)
         self.meetings = meeting.Meetings()
         self.clients: dict = {}  # ws -> Client
+        self._stats_due = False
         self._failed = {}
         self._asking = False   # a pairing question is on screen
         self._declined = {}    # ip -> time of the last "No", so one phone can't keep asking
@@ -140,8 +143,13 @@ class Agent:
         items = self.clips if self.cfg["dock"]["behavior"]["clipToPhone"] else [c for c in self.clips if c["from"] == "phone"]
         return json.dumps({"type": "clip_history", "items": items})
 
-    def dock_msg(self) -> str:
-        return json.dumps({"type": "dock", "config": self._dock_eff})
+    def dock_msg(self, client: Client) -> str:
+        cfg = self._dock_eff if client.role == "admin" else dockconfig.for_phone(self._dock_eff, client.tiles)
+        return json.dumps({"type": "dock", "config": cfg})
+
+    def _send_dock(self):
+        for c in list(self.clients.values()):
+            broadcast([c.ws], self.dock_msg(c))
 
     def clients_msg(self) -> str:
         items = [{"ip": c.ip, "app": c.app, "since": int(c.since)} for c in self.clients.values() if c.role != "admin"]
@@ -155,12 +163,22 @@ class Agent:
     def _dock_changed(self):
         config_store.save(self.cfg)
         self._dock_eff = dockconfig.effective(self.cfg["dock"])
-        self._send_all(self.dock_msg())
+        self._send_dock()
 
     def _stats_text(self) -> str:
-        self.last_stats = self.stats.snapshot(self.audio.state())
+        self.last_stats = self.stats.snapshot(self.audio.state(), self.brightness.level)
         self.last_stats["meeting"] = self.meetings.state()
         return json.dumps(self.last_stats)
+
+    def _stats_soon(self):
+        """The new state on every phone, once for a burst of slider steps instead of once for each."""
+        if not self._stats_due:
+            self._stats_due = True
+
+            def send():
+                self._stats_due = False
+                self._send_all(self._stats_text())
+            asyncio.get_running_loop().call_later(0.1, send)
 
     # ---------- commands ----------
 
@@ -173,6 +191,10 @@ class Agent:
 
         if action in controls.VK:
             controls.press(controls.VK[action])
+            if action in REFRESHES_STATE:
+                await asyncio.sleep(0.05)  # Windows needs a moment to act on the key
+                self.audio.look()
+                await asyncio.sleep(0.1)
             return {"mute": "Mute toggled", "play_pause": "Play / pause", "next": "Next track",
                     "prev": "Previous track", "vol_up": "Volume up", "vol_down": "Volume down"}[action]
         if action == "volume":
@@ -192,9 +214,8 @@ class Agent:
             self._send_all(self._stats_text())  # the call's new state on every phone now, not at the next tick
             return said
         if action == "brightness":
-            msg = await blocking(controls.set_brightness, int(args["level"]))
-            self.sensors.brightness = int(args["level"])
-            return msg
+            self.brightness.set(int(args["level"]))
+            return f"Brightness {self.brightness.level}%"
         if action == "screen_off":
             return controls.screen_off()
         if action == "lock":
@@ -246,6 +267,8 @@ class Agent:
             self._launcher_changed()
             return None
         if action == "set_tiles":  # the phone rearranged its home screen
+            if dockconfig.for_phone(self._dock_eff, client.tiles) is not self._dock_eff:
+                raise ValueError("Update String Deck on this phone to rearrange Home")
             lay = self.cfg["dock"]["layout"]
             if "cols" in args and "rows" in args:  # a ready-made layout brings its own grid
                 lay["gridCols"], lay["gridRows"] = max(4, min(6, int(args["cols"]))), max(2, min(4, int(args["rows"])))
@@ -469,9 +492,11 @@ class Agent:
         # Admin (settings) access only from this PC itself.
         role = "admin" if hello.get("role") == "admin" and ip in ("127.0.0.1", "::1") else "dock"
         client = Client(ws, ip, str(hello.get("app", "?"))[:40], role)
+        if isinstance(hello.get("tiles"), list):
+            client.tiles = [str(t) for t in hello["tiles"][:60]]
         print(f"[dock] {role} connected from {ip} ({client.app})")
         await ws.send(json.dumps(self.welcome(role)))
-        await ws.send(self.dock_msg())
+        await ws.send(self.dock_msg(client))
         await ws.send(self.launcher_msg())
         if role == "dock":
             await ws.send(self.clip_history_msg())
@@ -502,7 +527,7 @@ class Agent:
                     reply.update(ok=False, message=str(e) or e.__class__.__name__)
                 await ws.send(json.dumps(reply))
                 if action in REFRESHES_STATE:
-                    self._send_all(self._stats_text())  # show the new volume/brightness everywhere at once
+                    self._stats_soon()  # show the new volume/brightness everywhere at once
         except ConnectionClosed:
             pass
         finally:
@@ -665,14 +690,13 @@ class Agent:
                 procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
                 self.last_procs = procs
                 self._send_all(json.dumps(procs))
-                self.audio.reset()  # pick up a changed default output device
             if now - last_accent >= 5:
                 # Follow the Windows accent colour if the user changes it in Settings.
                 last_accent = now
                 eff = dockconfig.effective(self.cfg["dock"])
                 if eff != self._dock_eff:
                     self._dock_eff = eff
-                    self._send_all(self.dock_msg())
+                    self._send_dock()
 
 
     async def watch_clipboard(self):
@@ -686,7 +710,11 @@ class Agent:
             self._clip_seq = seq
             if not any(c.role == "dock" for c in self.clients.values()):
                 continue
-            text = await loop.run_in_executor(None, clipboard.read_text)
+            try:
+                text = await loop.run_in_executor(None, clipboard.read_text)
+            except Exception as e:  # one bad read must not end the clipboard sync
+                print(f"[clipboard] {e}")
+                continue
             if text and (not self.clips or self.clips[-1]["text"] != text):
                 self._clip(text, "pc")
 
@@ -740,6 +768,11 @@ async def main(cfg: dict):
     config_store.save(agent.cfg)
     agent.sensors.start()
     loop = asyncio.get_running_loop()
+    # A slider doesn't wait for the screen, so a screen that refuses is reported on its own.
+    agent.brightness.failed = lambda text: loop.call_soon_threadsafe(agent._send_all, json.dumps(
+        {"type": "result", "id": -1, "action": "brightness", "ok": False, "message": text}), "dock")
+    agent.brightness.start()
+    agent.audio.start()
     agent.details = await loop.run_in_executor(None, pcinfo.details)
     asyncio.create_task(agent.watch_clipboard())
     agent.start_media(loop)

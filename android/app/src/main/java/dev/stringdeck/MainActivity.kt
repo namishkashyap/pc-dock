@@ -18,6 +18,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,6 +26,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.stringdeck.data.DockViewModel
+import dev.stringdeck.ui.LocalDimmer
 import dev.stringdeck.ui.StringDeckApp
 import dev.stringdeck.ui.theme.StringDeckTheme
 
@@ -38,7 +40,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
         dimmer.onSaver = { on -> runCatching { if (on) wifiLock.release() else wifiLock.acquire() } }
-        setContent { StringDeckTheme { StringDeckApp(vm, dimmer) } }
+        setContent { StringDeckTheme { CompositionLocalProvider(LocalDimmer provides dimmer) { StringDeckApp(vm, dimmer) } } }
         if (savedInstanceState == null) handleShare(intent)
     }
 

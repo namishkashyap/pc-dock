@@ -53,6 +53,9 @@ CLASSIC_TILES = [{"id": "hero", "w": 2, "h": 2}, {"id": "gpu", "w": 1, "h": 1}, 
                  {"id": "disk", "w": 1, "h": 1}, {"id": "network", "w": 1, "h": 1}, {"id": "battery", "w": 1, "h": 1},
                  {"id": "pc", "w": 1, "h": 1}, {"id": "apps", "w": 5, "h": 1}]
 
+# Phones say which tiles they can draw when they connect; apps up to 0.5 don't, and know only these.
+OLD_TILES = tuple(t for t in TILES if t not in ("stats", "sound", "meeting"))
+
 HEROES = ("cpu_temp", "cpu_load", "gpu_temp", "gpu_load", "memory", "clock")
 READOUTS = ("cpu", "gpu", "memory", "disk", "network", "battery", "volume", "uptime")
 QUICK_ACTIONS = ("lock", "toggle_mute", "play_pause", "prev", "next", "vol_down", "vol_up", "screen_off", "sleep", "screenshot")
@@ -242,6 +245,14 @@ def effective(cfg: dict) -> dict:
             t["colors"]["accent"] = accent
             t["colors"]["onAccent"] = "#000000" if _luminance(accent) > 0.35 else "#FFFFFF"
     return out
+
+
+def for_phone(eff: dict, known) -> dict:
+    """The config a phone can draw: a Home with tiles its app doesn't know would show holes, so it gets the classic one."""
+    known = set(known or OLD_TILES)
+    if all(t["id"] in known for t in eff["layout"]["tiles"]):
+        return eff
+    return {**eff, "layout": {**eff["layout"], "tiles": [dict(t) for t in CLASSIC_TILES], "gridCols": 5, "gridRows": 3}}
 
 
 def merge(current: dict, patch: dict) -> dict:
