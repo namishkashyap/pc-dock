@@ -144,7 +144,25 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
     private val iconDir by lazy { File(app.filesDir, "icons").apply { mkdirs() } }
     private val quiet = setOf("assistant", "media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
-        "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles")
+        "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles", "stream_watch")
+
+    /** The stream as OBS reports it, and a small picture of each scene. Both arrive only while [watchStream] is on. */
+    val stream = MutableStateFlow(StreamState())
+    val shots = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private var watching = false
+    /** The app shows only the Stream page, for people who use the phone as a stream deck. */
+    val streamOnly = MutableStateFlow(prefs.getBoolean("stream_only", false))
+    /** The Stream page is also a slide beside Home. */
+    val streamSlide = MutableStateFlow(prefs.getBoolean("stream_slide", true))
+
+    fun changeStreamOnly(on: Boolean) { streamOnly.value = on; prefs.edit().putBoolean("stream_only", on).apply() }
+    fun changeStreamSlide(on: Boolean) { streamSlide.value = on; prefs.edit().putBoolean("stream_slide", on).apply() }
+
+    fun watchStream(on: Boolean) {
+        if (on == watching) return
+        watching = on
+        if (conn.value is Conn.Live) send("stream_watch", mapOf("on" to on))
+    }
 
     val savedHost: String get() = prefs.getString("host", "") ?: ""
     val savedPort: Int get() = prefs.getInt("port", 8765)
@@ -216,6 +234,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearMedia() {
+        stream.value = StreamState()
+        shots.value = emptyMap()
         media.value = MediaState(false)
         viewModelScope.launch(Dispatchers.Main) { pcMedia.update(null, null) }
     }
@@ -247,6 +267,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 attempt = 0
                 conn.value = Conn.Live(pc)
                 rememberPc(SavedPc(pc.name, savedHost, savedPort, savedCode, pc.mac))
+                if (watching) send("stream_watch", mapOf("on" to true))
             }
             "denied" -> {
                 wantConnected = false
@@ -320,6 +341,16 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             "clip_history" -> {
                 val a = j.optJSONArray("items") ?: return
                 clips.value = List(a.length()) { parseClip(a.getJSONObject(it)) }
+            }
+            "stream" -> {
+                val s = runCatching { parseStream(j) }.getOrNull() ?: return
+                stream.value = s
+                shots.update { old -> if (old.keys.all { it in s.scenes }) old else old.filterKeys { it in s.scenes } }
+            }
+            "stream_shot" -> {
+                val bytes = runCatching { Base64.decode(j.optString("jpg"), Base64.DEFAULT) }.getOrNull() ?: return
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+                shots.update { it + (j.optString("scene") to bmp.asImageBitmap()) }
             }
             "media" -> {
                 val m = parseMedia(j)
@@ -545,6 +576,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (action in quiet && j.optBoolean("ok")) return
+        if (action == "stream_watch") { stream.value = StreamState(obs = "old"); return } // a String Deck from before streaming
         val ok = j.optBoolean("ok")
         val message = if (j.isNull("message")) null else j.optString("message")
         when {

@@ -170,7 +170,7 @@ fun SoundTile(s: Stats?, send: Send, cells: Int, editing: Boolean) {
 }
 
 @Composable
-private fun PageTab(icon: ImageVector, label: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun PageTab(icon: ImageVector, label: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val view = LocalView.current
     val a by animateFloatAsState(if (on) 1f else 0f, label = "tab")
     Row(
@@ -184,7 +184,7 @@ private fun PageTab(icon: ImageVector, label: String, on: Boolean, enabled: Bool
 }
 
 @Composable
-private fun RoundKey(icon: ImageVector, label: String, size: Dp, tint: Color, ring: Color?, enabled: Boolean, onClick: () -> Unit) {
+internal fun RoundKey(icon: ImageVector, label: String, size: Dp, tint: Color, ring: Color?, enabled: Boolean, onClick: () -> Unit) {
     val view = LocalView.current
     Box(
         Modifier.size(size).clip(CircleShape).background(ring?.copy(alpha = 0.2f) ?: C.surface).border(1.dp, ring ?: C.line, CircleShape)

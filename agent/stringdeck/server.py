@@ -20,6 +20,9 @@ Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":
 Files: client -> file_begin{name,size} -> {"type":"file_ready","id"}, file_chunk{id,data(base64)}, file_end{id}
 Now Playing: agent -> {"type":"media",...} and {"type":"media_art",...}; client -> media_toggle, media_next, media_prev,
   media_seek{pos}, media_skip{by}, media_select{id} (see media.py)
+Stream: client -> stream_watch{on} while its Stream page shows; then agent -> {"type":"stream","obs":...,"graphics":{...}} on
+  every change and {"type":"stream_shot","scene","jpg":base64}; client -> stream_obs{do,...} (see obs.py), stream_gfx{do,...}
+  (see overlay.py), stream_overlay (adds the graphics to the scene), stream_open{allow?} (opens OBS)
 Assistant: client -> assistant{text, rid}; agent -> {"type":"assistant","rid","heard","say","steps","undo"} (assistant.py).
   key_<name> presses one of the launcher's shortcut keys (key_screenshot, key_snip...).
 Calls: stats carry "meeting" {id, app, can, mic, cam, hand, mic_apps, cam_apps} (the call on this PC, in any app or browser
@@ -44,11 +47,11 @@ from websockets.exceptions import ConnectionClosed
 
 from . import config as config_store
 from . import apps as launcher
-from . import brightness, clipboard, controls, dockconfig, media, meeting, pcinfo, screen, wallpaper
+from . import brightness, clipboard, controls, dockconfig, media, meeting, obs, overlay, pcinfo, screen, wallpaper
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
-VERSION = "0.6.0"
+VERSION = "0.7.0-dev"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "String Deck"
@@ -59,6 +62,7 @@ class Client:
     def __init__(self, ws, ip, app, role):
         self.ws, self.ip, self.app, self.role = ws, ip, app, role
         self.since = time.time()
+        self.stream = False  # its Stream page is showing
         self.tiles = None  # the Home tiles this phone's app can draw; None = an app that doesn't say
 
 
@@ -92,11 +96,49 @@ class Agent:
         self.last_stats = None      # the latest stats and process list, for the assistant's answers
         self.last_procs = None
         self.assistant = Assistant(self)
+        self.obs = None             # obs.Obs, started in main()
+        self.overlay = overlay.Overlay(self.cfg, lambda: config_store.save(self.cfg), self._stream_soon)
+        self._stream_due = False
 
     def start_media(self, loop):
-        send = lambda m: loop.call_soon_threadsafe(self._send_all, json.dumps(m), "dock")
+        def send(m):
+            loop.call_soon_threadsafe(self._send_all, json.dumps(m), "dock")
+            if m["type"] == "media":
+                loop.call_soon_threadsafe(self.overlay.set_song, m)
         self.media = media.MediaWatcher(send, send)
         self.media.start()
+
+    # ---------- streaming ----------
+
+    async def start_stream(self):
+        self.overlay.set_colors(self._dock_eff["theme"]["colors"])
+        await self.overlay.start(int(self.cfg.get("overlay_port", 8767)))
+        self.obs = obs.Obs(self._stream_soon, lambda scene, jpg: self._to_streamers(
+            json.dumps({"type": "stream_shot", "scene": scene, "jpg": jpg})),
+            lambda text: self._to_streamers(json.dumps({"type": "result", "id": -1, "action": "stream", "ok": False, "message": text})))
+        await self.obs.run()
+
+    def stream_msg(self) -> str:
+        return json.dumps({"type": "stream", **(self.obs.state if self.obs else {"obs": "closed"}), "graphics": self.overlay.public()})
+
+    def _to_streamers(self, text: str):
+        targets = [c.ws for c in self.clients.values() if c.stream]
+        if targets:
+            broadcast(targets, text)
+
+    def _stream_soon(self):
+        """The new state on the phones showing the Stream page, once for a burst of changes."""
+        if not self._stream_due:
+            self._stream_due = True
+
+            def send():
+                self._stream_due = False
+                self._to_streamers(self.stream_msg())
+            asyncio.get_running_loop().call_later(0.03, send)
+
+    def _watchers_changed(self):
+        if self.obs:
+            (self.obs.wanted.set if any(c.stream for c in self.clients.values()) else self.obs.wanted.clear)()
 
     # ---------- info ----------
 
@@ -163,11 +205,13 @@ class Agent:
     def _dock_changed(self):
         config_store.save(self.cfg)
         self._dock_eff = dockconfig.effective(self.cfg["dock"])
+        self.overlay.set_colors(self._dock_eff["theme"]["colors"])
         self._send_dock()
 
     def _stats_text(self) -> str:
         self.last_stats = self.stats.snapshot(self.audio.state(), self.brightness.level)
         self.last_stats["meeting"] = self.meetings.state()
+        self.overlay.set_stats(self.last_stats)
         return json.dumps(self.last_stats)
 
     def _stats_soon(self):
@@ -318,6 +362,21 @@ class Agent:
             if not self.media:
                 raise RuntimeError("Now Playing isn't running")
             return await blocking(self.media.command, action, args)
+        if action == "stream_watch":
+            client.stream = bool(args.get("on"))
+            self._watchers_changed()
+            self._stream_soon()
+            return None
+        if action == "stream_obs":
+            return await self.obs.do(str(args.get("do", "")), args)
+        if action == "stream_gfx":
+            return self.overlay.do(str(args.get("do", "")), args)
+        if action == "stream_overlay":
+            if not self.overlay.url:
+                raise RuntimeError("The graphics page couldn't start on this PC")
+            return await self.obs.add_overlay(self.overlay.url)
+        if action == "stream_open":
+            return await blocking(obs.allow_and_launch if args.get("allow") else obs.launch)
         if action == "assistant":
             return await self.assistant.respond(client, str(args.get("text", "")), args.get("rid"))
         if action.startswith("key_") and action[4:] in launcher.KEYS:
@@ -534,6 +593,7 @@ class Agent:
             for tid in [t for t, u in self._uploads.items() if u["client"] is client]:
                 self._file_abort(tid)
             self.clients.pop(ws, None)
+            self._watchers_changed()
             self._send_all(self.clients_msg(), role="admin")
             print(f"[dock] {role} disconnected ({ip})")
 
@@ -776,6 +836,7 @@ async def main(cfg: dict):
     agent.details = await loop.run_in_executor(None, pcinfo.details)
     asyncio.create_task(agent.watch_clipboard())
     agent.start_media(loop)
+    agent.stream_task = asyncio.create_task(agent.start_stream())
     await loop.create_datagram_endpoint(lambda: Discovery(cfg), local_addr=("0.0.0.0", cfg["discovery_port"]),
                                         allow_broadcast=True)
     # compression=None: frames are tiny, so deflate only adds latency on Wi-Fi.

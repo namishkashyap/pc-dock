@@ -1,6 +1,7 @@
 package dev.stringdeck.ui
 
 import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.CellTower
 import android.Manifest
 import android.content.pm.PackageManager
 import android.text.format.DateFormat
@@ -114,6 +115,8 @@ enum class Dest(val id: String, val label: String, val icon: ImageVector) {
 
 /** What the More page holds: pages that don't need a place in the top bar. */
 enum class MoreSection(val id: String, val label: String, val icon: ImageVector) {
+    /** Not a page: it switches the app to the stream-only deck. The top tabs have their own tile for it. */
+    Stream("stream", "Stream only", Icons.Outlined.CellTower),
     Processes("processes", "Processes", Icons.AutoMirrored.Outlined.ListAlt),
     Pcs("pcs", "PCs", Icons.Outlined.Computer),
     Saver("saver", "Power saver", Icons.Outlined.BatterySaver),
@@ -139,6 +142,13 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val savedPcs by vm.savedPcs.collectAsStateWithLifecycle()
     val media by vm.media.collectAsStateWithLifecycle()
     val mediaArtRaw by vm.mediaArt.collectAsStateWithLifecycle()
+    val stream by vm.stream.collectAsStateWithLifecycle()
+    val shots by vm.shots.collectAsStateWithLifecycle()
+    val streamOnly by vm.streamOnly.collectAsStateWithLifecycle()
+    val streamSlide by vm.streamSlide.collectAsStateWithLifecycle()
+    var streamTabId by rememberSaveable { mutableStateOf(StreamTab.Live.name) }
+    val streamTab = StreamTab.valueOf(streamTabId)
+    var streamEdit by remember { mutableStateOf(false) }
     val asst by vm.assistant.collectAsStateWithLifecycle()
     val asstLevel by vm.voiceLevel.collectAsStateWithLifecycle()
     val asstSpeak by vm.speakReplies.collectAsStateWithLifecycle()
@@ -177,7 +187,8 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
     val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Focus || it == Dest.More || it.id in cfg.layout.pages }
-    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it == MoreSection.Saver || it.id in cfg.layout.pages }
+    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it == MoreSection.Saver || it.id in cfg.layout.pages ||
+        it == MoreSection.Stream && cfg.layout.navStyle != "tabs" }
     val section = sections.firstOrNull { it.id == moreId } ?: MoreSection.Pcs
     val dest = dests.firstOrNull { it.id == destId } ?: Dest.Home
 
@@ -191,8 +202,13 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val focus = vm.focus
     LaunchedEffect(Unit) { while (true) { focus.tick(); delay(1000) } }
     LaunchedEffect(focus.finished) { if (focus.finished != null) { dimmer.wake(); if (!focus.fullScreen) destId = "focus" } }
-    LaunchedEffect(focus.fullScreen) { dimmer.hold = focus.fullScreen; if (focus.fullScreen) dimmer.wake() }
-    LaunchedEffect(dest) { dimmer.holdSaver = dest == Dest.Screen }
+    // The stream is followed only while its page is up. On air, that page never dims: the first tap has to count.
+    val onStream = !dimmer.saver && (streamOnly || dest == Dest.Home && HomePage.onStream)
+    LaunchedEffect(onStream) { vm.watchStream(onStream) }
+    LifecycleResumeEffect(onStream) { vm.watchStream(onStream); onPauseOrDispose { vm.watchStream(false) } }
+    val onAir = onStream && (stream.live || stream.rec)
+    LaunchedEffect(focus.fullScreen, onAir) { dimmer.hold = focus.fullScreen || onAir; if (focus.fullScreen) dimmer.wake() }
+    LaunchedEffect(dest, onAir, streamOnly) { dimmer.holdSaver = dest == Dest.Screen && !streamOnly || onAir }
     LaunchedEffect(focus.fullScreen, focus.running, focus.silence) { focus.quiet(focus.fullScreen && focus.running && focus.silence) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); dimmer.check() } }
     // A newer release on GitHub? Looks when the app opens, then every 6 hours.
@@ -244,11 +260,14 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
             // On a bare wallpaper (nothing over it) the bar fades away with the page's buttons; a tap brings both back.
             val bare by animateFloatAsState(if (vm.ambient.wallOnly && !HomePage.chrome) 1f else 0f, tween(450), label = "bare")
             val barAlpha = if (dest == Dest.Home) 1f - HomePage.progress * bare else 1f
+            val only: (Boolean) -> Unit = { on -> menuOpen = false; meetOpen = false; HomeEdit.editing = false; vm.changeStreamOnly(on); if (!on) destId = "home" }
             val content: @Composable (Modifier) -> Unit = { m ->
                 Box(m) {
                     Crossfade(dest, animationSpec = tween(200), label = "dest") { d ->
                         when (d) {
-                            Dest.Home -> HomePager(HomeEdit.editing, vm.ambient.swipe == "horizontal", home = {
+                            Dest.Home -> HomePager(HomeEdit.editing, vm.ambient.swipe == "horizontal", stream = if (!streamSlide) null else ({
+                                StreamSlide(stream, shots, send, { send("set_clipboard", mapOf("text" to it)) }, streamTab, { streamTabId = it.name }, { streamEdit = true }) { only(true) }
+                            }), home = {
                                 HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant) { meetOpen = true }
                             }) { goHome ->
                                 AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
@@ -260,9 +279,10 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Screen -> {}
                             // With the top tabs the More menu picks the section, so the page needs no chips of its own.
-                            Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { moreId = it.id }) { s ->
+                            Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { if (it == MoreSection.Stream) only(true) else moreId = it.id }) { s ->
                                 when (s) {
                                     MoreSection.Processes -> ProcessesScreen(procs, send)
+                                    MoreSection.Stream -> {}
                                     MoreSection.Saver -> PowerSaverScreen(dimmer)
                                     MoreSection.Update -> UpdateScreen(vm.updater)
                                     MoreSection.Pcs -> PcsScreen(pc, stats, vm.savedHost, live, latency, savedPcs, found, searching,
@@ -274,7 +294,16 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                     notice?.let { NoticeBar(it, vm::dismissNotice, send) }
                 }
             }
-            if (dest == Dest.Screen) {
+            if (streamOnly) {
+                // The stream-only deck: its three pages and the way back, whatever navigation the full deck uses.
+                Column(Modifier.fillMaxSize().padding(safe.padding)) {
+                    StreamBar(streamTab, { streamTabId = it.name }, stream, live, listen) { only(false) }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        StreamScreen(streamTab, stream, shots, send, { send("set_clipboard", mapOf("text" to it)) }, { streamEdit = true })
+                        notice?.let { NoticeBar(it, vm::dismissNotice, send) }
+                    }
+                }
+            } else if (dest == Dest.Screen) {
                 // The PC's screen takes the whole phone; its own Dock button brings the tabs back.
                 Box(Modifier.fillMaxSize().background(Color.Black).padding(safe.padding)) {
                     ScreenScreen(vm.savedHost, vm.savedPort, vm.savedCode,
@@ -310,7 +339,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                         }
                         content(Modifier.weight(1f).fillMaxWidth())
                     }
-                    MenuPanel(menuOpen, menu, live, pc.name, latency, { menuOpen = false })
+                    MenuPanel(menuOpen, menu, live, pc.name, latency, { only(true) }, { menuOpen = false })
                 }
                 "floating" -> Box(Modifier.fillMaxSize().padding(safe.padding)) {
                     content(Modifier.fillMaxSize().padding(start = if (railRight) 0.dp else 76.dp, end = if (railRight) 76.dp else 0.dp))
@@ -332,6 +361,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                 listen = listen, stop = vm::stopListening, ask = vm::ask, undo = vm::undoAssistant,
                 close = vm::closeAssistant, setSpeak = vm::setSpeakReplies))
         }
+        if (pc != null) StreamSettings(streamEdit, stream, send, streamSlide, vm::changeStreamSlide) { streamEdit = false }
         UpdateDialog(vm.updater)
         PairDialog(pairing, { pairing?.let { vm.askToPair(it.pc) } }, vm::cancelPair)
         // The focus screen covers everything, the PC or no PC.
@@ -448,12 +478,43 @@ private fun TopTabs(tabs: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, here
     }
 }
 
+/** The stream-only deck's bar: Live, Graphics and Mixer, and the button back to the full deck. */
+@Composable
+private fun StreamBar(tab: StreamTab, onSelect: (StreamTab) -> Unit, s: dev.stringdeck.data.StreamState, live: Boolean, assistant: () -> Unit, leave: () -> Unit) {
+    val now = rememberNow()
+    Row(Modifier.fillMaxWidth().height(S.bar).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        StreamTab.entries.forEach { t -> TabPill(t.label, t == tab) { onSelect(t) } }
+        Spacer(Modifier.width(4.dp))
+        val shape = RoundedCornerShape(14.dp)
+        Row(
+            Modifier.heightIn(min = 44.dp).clip(shape).border(1.dp, C.line, shape).clickable(role = Role.Button, onClick = leave).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.GridView, contentDescription = null, tint = C.textMid, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Full deck", style = T.body, color = C.textMid, maxLines = 1)
+        }
+        Spacer(Modifier.weight(1f))
+        // On the Live page the picture already says it.
+        if (tab != StreamTab.Live) StreamChips(s)
+        Spacer(Modifier.width(12.dp))
+        AssistantButton(38.dp, assistant)
+        Spacer(Modifier.width(16.dp))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm)
+            .semantics { contentDescription = if (live) "Connected" else "Offline" })
+        if (Dock.config.layout.showClock) {
+            Spacer(Modifier.width(12.dp))
+            Text(clockText(now), style = T.numM, color = C.textHi, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
 /** One place in the More menu. */
 private class MenuItem(val label: String, val icon: ImageVector, val selected: Boolean, val onClick: () -> Unit)
 
 /** The More menu: the PC and its ping on top, then every page that isn't a tab. A tap outside closes it. */
 @Composable
-private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcName: String, latency: Int?, close: () -> Unit) {
+private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcName: String, latency: Int?, stream: () -> Unit, close: () -> Unit) {
     if (open) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
     AnimatedVisibility(
         open, Modifier.padding(start = 16.dp, top = 60.dp),
@@ -462,7 +523,7 @@ private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcNam
     ) {
         val shape = RoundedCornerShape(20.dp)
         Column(
-            Modifier.width(456.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
+            Modifier.width(600.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -477,12 +538,34 @@ private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcNam
                     Text("$latency ms", style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textMid, maxLines = 1)
                 }
             }
-            items.chunked(3).forEach { row ->
+            // Stream isn't one more page but a different deck, so it takes the wide place.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.firstOrNull()?.let { MenuTile(it, Modifier.width(138.dp)) } // a column of the rows below: (600 - 2 x 12 - 3 x 8) / 4
+                StreamTile(stream, Modifier.weight(1f))
+            }
+            items.drop(1).chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { m -> MenuTile(m, Modifier.weight(1f)) }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StreamTile(onClick: () -> Unit, modifier: Modifier) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.height(84.dp).clip(shape).background(C.accent.copy(alpha = 0.14f)).border(1.dp, C.accent.copy(alpha = 0.5f), shape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.CellTower, contentDescription = null, tint = C.accent, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Stream only", style = T.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = C.textHi, maxLines = 1)
+            Text("Scenes, on-screen graphics and sound, and nothing else", style = T.label, color = C.textMid, maxLines = 2)
         }
     }
 }

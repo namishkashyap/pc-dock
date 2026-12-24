@@ -122,8 +122,10 @@ import kotlin.math.roundToInt
 private const val GIB = 1024.0 * 1024 * 1024
 
 object HomePage {
-    /** The page last shown, so waking from the power saver returns to it. */
+    /** The page last shown (-1 = Stream, 0 = Home, 1 = ambient), so waking from the power saver returns to it. */
     var last = 0
+    /** The Stream slide is at least partly on screen. */
+    var onStream by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
     /** The ambient page's buttons are showing (in wallpaper-only mode they hide until the screen is touched). */
     var chrome by mutableStateOf(true)
@@ -131,26 +133,28 @@ object HomePage {
     var locked by mutableStateOf(false)
 }
 
-/** Home and, a swipe below it (or beside it), the ambient page. Swiping is off while Home's tiles are being arranged. */
+/** Home with the ambient page a swipe below it (or beside it) and, when [stream] is given, the Stream page on its other side. Swiping is off while Home's tiles are being arranged. */
 @Composable
-fun HomePager(editing: Boolean, horizontal: Boolean, home: @Composable () -> Unit, ambient: @Composable (goHome: () -> Unit) -> Unit) {
-    val pager = rememberPagerState(initialPage = HomePage.last) { 2 }
+fun HomePager(editing: Boolean, horizontal: Boolean, stream: (@Composable () -> Unit)?, home: @Composable () -> Unit,
+              ambient: @Composable (goHome: () -> Unit) -> Unit) = key(stream != null) {
+    val h = if (stream != null) 1 else 0 // where Home is
+    val pager = rememberPagerState(initialPage = (HomePage.last + h).coerceAtLeast(0)) { 2 + h }
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect {
-            HomePage.progress = it.coerceIn(0f, 1f); HomePage.last = pager.currentPage
+            HomePage.progress = (it - h).coerceIn(0f, 1f); HomePage.last = pager.currentPage - h; HomePage.onStream = it < h - 0.02f
         }
     }
-    DisposableEffect(Unit) { onDispose { HomePage.progress = 0f; HomePage.chrome = true; HomePage.locked = false } }
+    DisposableEffect(Unit) { onDispose { HomePage.progress = 0f; HomePage.onStream = false; HomePage.chrome = true; HomePage.locked = false } }
     var goHome by remember { mutableStateOf(false) }
-    LaunchedEffect(goHome) { if (goHome) { pager.animateScrollToPage(0); goHome = false } }
+    LaunchedEffect(goHome) { if (goHome) { pager.animateScrollToPage(h); goHome = false } }
     val scroll = !editing && !HomePage.locked
-    val page: @Composable (Int) -> Unit = { p -> if (p == 0) home() else ambient { goHome = true } }
+    val page: @Composable (Int) -> Unit = { p -> if (p == h) home() else if (p < h) stream?.invoke() else ambient { goHome = true } }
     Box(Modifier.fillMaxSize()) {
         if (horizontal) HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = scroll, beyondViewportPageCount = 1) { page(it) }
         else VerticalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = scroll, beyondViewportPageCount = 1) { page(it) }
-        // Two small marks on the edge say there's a second page; on a bare wallpaper they go with its buttons.
+        // Small marks on the edge say there are more pages; on a bare wallpaper they go with its buttons.
         val at = (pager.currentPage + pager.currentPageOffsetFraction).roundToInt()
-        if (!editing && (at == 0 || HomePage.chrome)) {
+        if (!editing && (at <= h || HomePage.chrome)) {
             val mark: @Composable (Int) -> Unit = { i ->
                 val on = at == i
                 val long = if (on) 14.dp else 6.dp
@@ -158,9 +162,9 @@ fun HomePager(editing: Boolean, horizontal: Boolean, home: @Composable () -> Uni
                     .background(if (on) C.textHi.copy(alpha = 0.8f) else C.textLow.copy(alpha = 0.6f)))
             }
             if (horizontal) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(2) { mark(it) }
+                repeat(2 + h) { mark(it) }
             } else Column(Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(2) { mark(it) }
+                repeat(2 + h) { mark(it) }
             }
         }
     }

@@ -14,6 +14,7 @@ leaves your network.
 
 ## What's new
 
+- **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
 - **Calls:** String Deck finds the call on your PC in any app or browser tab (Google Meet, Teams, Zoom, Discord, Slack, Webex and others). A chip in the top bar shows it, red when you're muted, and opens the call's own buttons: mic, camera, share, raise hand and leave (hold to confirm), each showing the call's real state. The phone presses the call's own buttons, so only that call is muted, never the PC's mic. It also shows which apps are using the mic or camera, and has a shortcut to the PC's screen.
 - **Updates on the phone:** when a new version is on this GitHub page, the phone asks **Update now** or **Later**. It downloads the app, checks it against GitHub's checksum and opens Android's installer. The first time, Android asks you to allow String Deck to install apps. More > Updates shows what's new and turns the automatic check off.
 - **Stays connected:** closing the Windows app leaves the agent running in the background (about 50 MB of memory, next to no CPU, and it rests while no phone is connected), so the phone keeps its connection. Turn that off in the app's settings to stop the agent with the window.
@@ -30,6 +31,10 @@ leaves your network.
 - **The PC's screen on the phone (test build):** live, about 50 ms behind, with touch, trackpad and keyboard.
 
 <table>
+<tr>
+<td width="50%"><img src="docs/screenshots/stream-live.png" alt="Stream page: the live picture, scenes and buttons"><br><sub>Stream: what viewers see, your scenes and the live buttons</sub></td>
+<td width="50%"><img src="docs/screenshots/stream-graphics.png" alt="Stream graphics: cards, panels and effects"><br><sub>Graphics: cards, panels and effects on the picture</sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/focus.png" alt="Focus timer beside the week's hours and earnings"><br><sub>Focus: a block running beside the last 7 days' hours and earnings</sub></td>
 <td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: just the time, in huge digits. Hold to end.</sub></td>
@@ -58,6 +63,18 @@ logs every session and turns the hours into a CSV you can invoice from.
 - Delete a session you didn't mean to log, with Undo.
 - Send the whole log to the PC as a CSV (Project, Date, Start, End, Hours, Rate, Amount). It lands in
   `Downloads\String Deck`. Everything else stays on the phone.
+
+## Streaming
+
+1. Install [OBS Studio](https://obsproject.com) (28 or newer) on the PC and set up your scenes and account there.
+2. Open **Stream** on the phone: a swipe beside Home, or More > Stream only. The first time, tap **Turn it on and open OBS**
+   (with OBS closed), or in OBS choose Tools > WebSocket Server Settings > Enable WebSocket server. String Deck reads the port
+   and password from OBS's own settings on the PC, so there's nothing to type.
+3. On **Graphics**, tap **Add to this scene** once per scene.
+
+The graphics are a transparent web page that only this PC can open (`http://127.0.0.1:8767/`), so they also work in any
+streaming app with a browser source. **Clips** uses OBS's replay buffer: turn it on in OBS under Settings > Output.
+Chat, alerts and stream markers need a sign-in to Twitch or YouTube and aren't here yet.
 
 ## What's in it
 
@@ -129,6 +146,7 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app from the phone |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Focus | A timer and time log for your work: today, the last 7 days, hours and earnings per project | Pick a project and a length, start, pause, stop, break, full screen with Do Not Disturb, delete with Undo, send the log to the PC as a CSV |
+| Stream | The picture viewers get with time, bitrate and dropped frames; your OBS scenes as live pictures; the sound sources and what's in the scene | Switch scenes, go live and end (hold), record, clips, OBS's virtual camera, mute, volume, show and hide sources, graphics and effects, edit their text |
 | Screen (test build) | A PC monitor, live (about 50 ms behind, ~50 fps on Wi-Fi) | Tap or trackpad mouse, one-finger scroll, pinch to zoom in the PC's app, three fingers to zoom the picture, hold for right-click, hold and move to drag, typing, shortcut keys; needs ffmpeg 7.1+ on the PC. See [docs/SCREEN-TEST.md](docs/SCREEN-TEST.md) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
 | More › Processes | Busiest processes | End task (hold to confirm) |
@@ -187,6 +205,7 @@ commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assista
 
 ## Roadmap
 
+- Twitch and YouTube chat, alerts and markers on the Stream page
 - Home-screen widget and alerts ("CPU over 90 °C")
 - Per-app volume and folders of keys
 - "Play on PC" for links and phone videos, and watching PC videos on the phone

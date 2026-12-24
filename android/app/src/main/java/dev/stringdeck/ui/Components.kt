@@ -196,20 +196,22 @@ fun ActionTile(
     toggled: Boolean = false,
     enabled: Boolean = true,
     stacked: Boolean = false,
+    /** Its colour while on, when "on" is a warning (a muted mic). The label is then white. */
+    alert: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val view = LocalView.current
     val fill by animateColorAsState(
         when {
-            toggled -> if (pressed) C.accent.copy(alpha = 0.85f) else C.accent
+            toggled -> (alert ?: C.accent).let { if (pressed) it.copy(alpha = 0.85f) else it }
             pressed -> C.pressed
             else -> C.card
         }, tween(120), label = "tile",
     )
     val tint = when {
         !enabled -> C.textLow
-        toggled -> C.onAccent
+        toggled -> if (alert != null) Color.White else C.onAccent
         else -> C.textHi
     }
     val base = modifier
@@ -219,7 +221,7 @@ fun ActionTile(
         .then(if (!toggled) Modifier.border(1.dp, C.line, shape) else Modifier)
         .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) { tap(view); onClick() }
     if (stacked) {
-        Column(base.padding(horizontal = 8.dp, vertical = if (S.short) 4.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(base.padding(horizontal = if (S.short) 4.dp else 8.dp, vertical = if (S.short) 4.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (S.short) 22.dp else 24.dp))
             Spacer(Modifier.height(if (S.short) 2.dp else 4.dp))

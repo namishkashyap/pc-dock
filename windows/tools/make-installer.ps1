@@ -48,7 +48,7 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 $agent = Join-Path $stage "agent"
 New-Item -ItemType Directory -Force (Join-Path $agent "stringdeck") | Out-Null
 Copy-Item (Join-Path $root "agent\run.py"), (Join-Path $root "agent\requirements.txt") $agent
-Copy-Item (Join-Path $root "agent\stringdeck\*.py") (Join-Path $agent "stringdeck")
+Copy-Item (Join-Path $root "agent\stringdeck\*") (Join-Path $agent "stringdeck") -Include *.py, *.html
 
 # 3. Its own Python: the embeddable build, told where the packages and the agent are.
 $py = Join-Path $agent "python"

@@ -456,7 +456,7 @@ private fun ProjectEditor(f: Focus, p: Project?, close: () -> Unit) {
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
+internal fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
                   keyboard: KeyboardType = KeyboardType.Text) {
     val shape = RoundedCornerShape(10.dp)
     Column(modifier) {
