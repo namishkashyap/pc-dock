@@ -12,8 +12,8 @@ android {
         applicationId = "dev.stringdeck"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.7.0-dev"
+        versionCode = 9
+        versionName = "0.7.0"
         // Where the app looks for updates. -PupdateUrl=... points a test build at a stand-in release.
         buildConfigField("String", "UPDATE_URL",
             "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/namishkashyap/string-deck/releases/latest"}\"")
