@@ -23,6 +23,8 @@ from pathlib import Path
 
 from websockets.asyncio.client import connect
 
+from . import procs
+
 HOME = Path(os.environ.get("STRINGDECK_OBS_HOME", Path(os.environ.get("APPDATA", Path.home())) / "obs-studio"))
 EXES = [Path(os.environ.get(v, "C:/")) / "obs-studio" / "bin" / "64bit" / "obs64.exe" for v in ("ProgramFiles", "ProgramFiles(x86)")]
 OVERLAY = "String Deck graphics"  # the browser source the phone's button adds
@@ -32,6 +34,10 @@ MAX_SCENES = 24
 
 class ObsError(RuntimeError):
     pass
+
+
+class NotReady(ObsError):
+    """OBS is still starting up: it answers, but can't say anything yet."""
 
 
 def settings() -> dict:
@@ -47,8 +53,7 @@ def exe():
 
 
 def running() -> bool:
-    import psutil
-    return any((p.info["name"] or "").lower() == "obs64.exe" for p in psutil.process_iter(["name"]))
+    return any((info["name"] or "").lower() == "obs64.exe" for _, info in procs.scan("name"))
 
 
 def launch() -> str:
@@ -115,6 +120,8 @@ class Obs:
                     await self._session(cfg)
                     self._be("connecting")  # let go on purpose; the next phone starts with a fresh look
                     continue
+                except NotReady:
+                    self._be("connecting")
                 except ObsError as e:
                     print(f"[obs] {e}")
                     self._be("refused")
@@ -191,6 +198,8 @@ class Obs:
             raise ObsError("OBS didn't answer") from None
         finally:
             self._waiting.pop(rid, None)
+        if d["requestStatus"].get("code") == 207:
+            raise NotReady("OBS is still starting")
         if not d["requestStatus"]["result"]:
             raise ObsError(d["requestStatus"].get("comment") or f"OBS said no ({d['requestStatus'].get('code')})")
         return d.get("responseData") or {}

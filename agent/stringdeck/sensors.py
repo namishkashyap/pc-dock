@@ -15,6 +15,8 @@ import winreg
 
 import psutil
 
+from . import procs
+
 NO_WINDOW = 0x08000000
 
 
@@ -179,17 +181,17 @@ class Stats:
     def processes(self, limit: int = 15) -> dict:
         seen = {}
         rows = []
-        for p in psutil.process_iter(["pid", "name", "memory_info"]):
+        for p, info in procs.scan("name", "memory_info"):
             proc = self._procs.get(p.pid) or p
             seen[p.pid] = proc
             try:
                 cpu = proc.cpu_percent(None) / self.cores
-                mem = p.info["memory_info"].rss if p.info["memory_info"] else 0
+                mem = info["memory_info"].rss if info["memory_info"] else 0
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-            if p.pid == 0 or not p.info["name"]:
+            if p.pid == 0 or not info["name"]:
                 continue
-            rows.append({"pid": p.pid, "name": p.info["name"], "cpu": round(cpu, 1), "mem": mem})
+            rows.append({"pid": p.pid, "name": info["name"], "cpu": round(cpu, 1), "mem": mem})
         self._procs = seen
         rows.sort(key=lambda r: (r["cpu"], r["mem"]), reverse=True)
         return {"type": "procs", "items": rows[:limit]}

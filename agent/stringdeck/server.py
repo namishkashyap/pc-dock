@@ -40,6 +40,7 @@ import secrets
 import socket
 import subprocess
 import time
+import traceback
 from pathlib import Path
 
 from websockets.asyncio.server import broadcast, serve
@@ -51,7 +52,7 @@ from . import brightness, clipboard, controls, dockconfig, media, meeting, obs, 
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
-VERSION = "0.7.0"
+VERSION = "0.7.1-dev"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "String Deck"
@@ -734,30 +735,37 @@ class Agent:
             print(f"[screen] {ip} stopped viewing")
 
     async def pump(self):
-        last_procs = 0.0
-        last_accent = 0.0
+        self._procs_at = self._accent_at = 0.0
+        last_error = None
         while True:
             await asyncio.sleep(self.cfg["dock"]["behavior"]["refreshMs"] / 1000)
-            # Read sensors only while someone is connected, and look for calls only while a phone is.
-            (self.sensors.wanted.set if self.clients else self.sensors.wanted.clear)()
-            self.meetings.set_active(any(c.role == "dock" for c in self.clients.values()))
-            if not self.clients:
-                continue
-            now = time.monotonic()
-            self._send_all(self._stats_text())
-            if now - last_procs >= 3:
-                last_procs = now
-                procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
-                self.last_procs = procs
-                self._send_all(json.dumps(procs))
-            if now - last_accent >= 5:
-                # Follow the Windows accent colour if the user changes it in Settings.
-                last_accent = now
-                eff = dockconfig.effective(self.cfg["dock"])
-                if eff != self._dock_eff:
-                    self._dock_eff = eff
-                    self._send_dock()
+            try:
+                await self._tick()
+            except Exception as e:  # one failed reading must not end the agent, and with it every phone's connection
+                if repr(e) != last_error:
+                    last_error = repr(e)
+                    print("[stats] " + traceback.format_exc())
 
+    async def _tick(self):
+        # Read sensors only while someone is connected, and look for calls only while a phone is.
+        (self.sensors.wanted.set if self.clients else self.sensors.wanted.clear)()
+        self.meetings.set_active(any(c.role == "dock" for c in self.clients.values()))
+        if not self.clients:
+            return
+        now = time.monotonic()
+        self._send_all(self._stats_text())
+        if now - self._procs_at >= 3:
+            self._procs_at = now
+            procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
+            self.last_procs = procs
+            self._send_all(json.dumps(procs))
+        if now - self._accent_at >= 5:
+            # Follow the Windows accent colour if the user changes it in Settings.
+            self._accent_at = now
+            eff = dockconfig.effective(self.cfg["dock"])
+            if eff != self._dock_eff:
+                self._dock_eff = eff
+                self._send_dock()
 
     async def watch_clipboard(self):
         """Notice text copied on the PC (polls the clipboard's sequence number, which costs nothing)."""

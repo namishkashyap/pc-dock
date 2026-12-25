@@ -22,6 +22,7 @@ from pathlib import Path
 import psutil
 
 from . import apps as launcher
+from . import procs
 
 NO_WINDOW = 0x08000000
 
@@ -348,8 +349,8 @@ class Assistant:
             return False
         me = {os.getpid(), *[p.pid for p in psutil.Process().parents()]}
         hits = []
-        for p in psutil.process_iter(["pid", "name"]):
-            base = (p.info["name"] or "").lower().removesuffix(".exe")
+        for p, info in procs.scan("name"):
+            base = (info["name"] or "").lower().removesuffix(".exe")
             if p.pid in me or base in PROTECTED:
                 continue
             if base == target or (len(target) >= 4 and base.startswith(target)):
