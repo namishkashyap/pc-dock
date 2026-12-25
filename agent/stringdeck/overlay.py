@@ -47,6 +47,11 @@ class Overlay:
     def url(self):
         return f"http://127.0.0.1:{self.port}/" if self.port else None
 
+    @property
+    def open(self) -> bool:
+        """A streaming app has the page open."""
+        return bool(self._pages)
+
     async def start(self, port: int):
         for p in range(port, port + 5):  # another program may have the port
             try:
@@ -68,7 +73,7 @@ class Overlay:
             if a.get("name") not in EFFECTS:
                 raise ValueError("Unknown effect")
             if not self._pages:
-                raise ValueError("Add the graphics to your scene first")
+                raise ValueError("Nothing shows the graphics yet. Open OBS, or add their link to your streaming app")
             self._send({"t": "fx", "name": a["name"]})
             return None
         if what == "show":

@@ -17,7 +17,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>0.7.1-dev</Version>
+    <Version>0.7.1-beta.1</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <PublishTrimmed Condition="'$(Configuration)' == 'Release'">true</PublishTrimmed>
     <TrimMode>partial</TrimMode>

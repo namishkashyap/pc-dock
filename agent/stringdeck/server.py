@@ -52,7 +52,7 @@ from . import brightness, clipboard, controls, dockconfig, media, meeting, obs, 
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
 
-VERSION = "0.7.1-dev"
+VERSION = "0.7.1-beta.1"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path.home() / "Downloads" / "String Deck"
@@ -98,6 +98,7 @@ class Agent:
         self.last_procs = None
         self.assistant = Assistant(self)
         self.obs = None             # obs.Obs, started in main()
+        self._adding = asyncio.Lock()
         self.overlay = overlay.Overlay(self.cfg, lambda: config_store.save(self.cfg), self._stream_soon)
         self._stream_due = False
 
@@ -224,6 +225,22 @@ class Agent:
                 self._stats_due = False
                 self._send_all(self._stats_text())
             asyncio.get_running_loop().call_later(0.1, send)
+
+    async def _graphics_ready(self):
+        """Something is about to show: put the graphics into the OBS scene if they aren't there, and let the page open."""
+        added = None
+        async with self._adding:  # quick taps wait for the first one
+            if self.obs and self.obs.state["obs"] == "connected" and not self.obs.state.get("overlay") and self.overlay.url:
+                added = await self.obs.add_overlay(self.overlay.url)
+                self.obs.state = {**self.obs.state, "overlay": True}
+                self._stream_soon()
+            for _ in range(50 if self.obs and self.obs.state.get("overlay") else 0):
+                if self.overlay.open:
+                    if added:
+                        await asyncio.sleep(0.5)  # OBS draws a new page a moment after it opened
+                    break
+                await asyncio.sleep(0.1)
+        return added
 
     # ---------- commands ----------
 
@@ -371,7 +388,9 @@ class Agent:
         if action == "stream_obs":
             return await self.obs.do(str(args.get("do", "")), args)
         if action == "stream_gfx":
-            return self.overlay.do(str(args.get("do", "")), args)
+            shows = args.get("do") == "fx" or (args.get("do") == "show" and args.get("on"))
+            added = await self._graphics_ready() if shows else None
+            return self.overlay.do(str(args.get("do", "")), args) or added
         if action == "stream_overlay":
             if not self.overlay.url:
                 raise RuntimeError("The graphics page couldn't start on this PC")

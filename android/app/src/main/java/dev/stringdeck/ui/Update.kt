@@ -26,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -114,8 +116,8 @@ fun UpdateDialog(u: Updater) {
             contentAlignment = Alignment.Center) {
             Column(Modifier.width(480.dp).clip(RoundedCornerShape(24.dp)).background(C.bg).background(C.card)
                 .border(1.dp, C.line, RoundedCornerShape(24.dp)).padding(24.dp)) {
-                Text("String Deck ${r.version} is ready", style = T.title, color = C.textHi)
-                Text("You have ${u.version}. ${mb(r.size)}", style = T.label, color = C.textMid)
+                Text("String Deck ${Updater.spoken(r.version)} is ready", style = T.title, color = C.textHi)
+                Text("You have ${Updater.spoken(u.version)}. ${mb(r.size)}", style = T.label, color = C.textMid)
                 if (r.notes.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
                     Text(r.notes, style = T.text, color = C.textMid,
@@ -128,24 +130,32 @@ fun UpdateDialog(u: Updater) {
     }
 }
 
-/** More > Updates: this version, what's new, and whether the app looks by itself. */
+/** More > Updates: this version, stable or beta, what's new, and whether the app looks by itself. */
 @Composable
 fun UpdateScreen(u: Updater) {
     val s by u.ui.collectAsStateWithLifecycle()
     val auto by u.auto.collectAsStateWithLifecycle()
+    val beta by u.beta.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.weight(1f)) {
-            SectionTitle("String Deck")
-            Text(u.version, style = T.title, color = C.textHi)
-            Text("on this phone", style = T.label, color = C.textLow)
-            Spacer(Modifier.height(16.dp))
-            ActionTile(Icons.Outlined.Refresh, if (s.phase == UpdatePhase.Checking) "Looking…" else "Check for updates",
-                { u.check(false) }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            ActionTile(Icons.Outlined.Autorenew, if (auto) "Check automatically: on" else "Check automatically: off",
-                { u.setAuto(!auto) }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Text("Updates come from the project's GitHub page. Nothing about you or your PC is sent.", style = T.label, color = C.textLow)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text("String Deck ${Updater.spoken(u.version)}", style = T.title, color = C.textHi)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PageTab(Icons.Outlined.Verified, "Stable", !beta, true) { u.setBeta(false) }
+                    PageTab(Icons.Outlined.Science, "Beta", beta, true) { u.setBeta(true) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(if (beta) "New features first. A beta can have bugs." else "Finished versions only.", style = T.label, color = C.textMid)
+                Spacer(Modifier.height(12.dp))
+                ActionTile(Icons.Outlined.Refresh, if (s.phase == UpdatePhase.Checking) "Looking…" else "Check for updates",
+                    { u.check(false) }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                ActionTile(Icons.Outlined.Autorenew, if (auto) "Check automatically: on" else "Check automatically: off",
+                    { u.setAuto(!auto) }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text("Updates come from the project's GitHub page. Nothing about you or your PC is sent.", style = T.label, color = C.textLow)
+            }
         }
         Card(Modifier.weight(1.6f)) {
             val r = s.release
@@ -153,12 +163,16 @@ fun UpdateScreen(u: Updater) {
                 SectionTitle("Updates")
                 Text(when (s.phase) {
                     UpdatePhase.Checking -> "Looking on GitHub…"
-                    UpdatePhase.Current -> "You have the newest version."
+                    UpdatePhase.Current -> when {
+                        beta -> "You have the newest version, betas included."
+                        '-' in u.version -> "You have a beta, which is newer than the stable version. You'll get the next stable version when it's out."
+                        else -> "You have the newest version."
+                    }
                     UpdatePhase.Failed -> s.error ?: "Couldn't check for updates."
                     else -> "Not checked yet."
                 }, style = T.body, color = if (s.phase == UpdatePhase.Failed) C.hot else C.textMid)
             } else {
-                SectionTitle("New: ${r.version}  ${mb(r.size)}")
+                SectionTitle("New: ${Updater.spoken(r.version)}  ${mb(r.size)}")
                 Text(r.notes.ifBlank { "No notes with this release." }, style = T.text, color = C.textMid,
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()))
                 Spacer(Modifier.height(16.dp))

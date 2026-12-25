@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -54,6 +55,20 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
     val auto = MutableStateFlow(prefs.getBoolean("auto", true))
     val version: String get() = BuildConfig.VERSION_NAME
 
+    /** Beta: the versions made from the dev branch, as well as the stable ones. An app that is a beta itself starts on Beta. */
+    val beta = MutableStateFlow(prefs.getBoolean("beta", '-' in BuildConfig.VERSION_NAME))
+
+    /** Stable or Beta, then looks at once: what was found for the other one no longer counts. */
+    fun setBeta(on: Boolean) {
+        if (on == beta.value) return
+        beta.value = on
+        prefs.edit().putBoolean("beta", on).apply()
+        job?.cancel()
+        job = null
+        ui.value = UpdateUi()
+        check(false)
+    }
+
     fun setAuto(on: Boolean) {
         auto.value = on
         prefs.edit().putBoolean("auto", on).apply()
@@ -68,7 +83,8 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
         ui.value = before.copy(phase = UpdatePhase.Checking, error = null)
         job = scope.launch(Dispatchers.IO) {
             try {
-                val r = latest()
+                val r = latest(beta.value)
+                ensureActive() // switched between Stable and Beta meanwhile: this answer is for the other one
                 if (r == null || !newer(r.version, version)) {
                     dir.deleteRecursively() // an installed update's file
                     ui.value = UpdateUi(UpdatePhase.Current)
@@ -78,6 +94,7 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 ui.value = if (quiet) before else UpdateUi(UpdatePhase.Failed, error = e.message?.takeIf { e is Problem }
                     ?: "Couldn't reach GitHub. Check the phone's internet and try again.")
             }
@@ -123,20 +140,29 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
 
     private class Problem(message: String) : Exception(message)
 
-    private fun latest(): Release? {
-        val req = Request.Builder().url(BuildConfig.UPDATE_URL)
+    /** GitHub's "latest" never is a beta (a pre-release), so for Beta the newest one is picked from the whole list. */
+    private fun latest(beta: Boolean): Release? {
+        val req = Request.Builder().url(if (beta) BuildConfig.UPDATE_URL.removeSuffix("/latest") + "?per_page=30" else BuildConfig.UPDATE_URL)
             .header("Accept", "application/vnd.github+json").header("User-Agent", "StringDeck-Android").build()
         http.newCall(req).execute().use { res ->
             if (res.code == 404) return null // no release yet
             if (res.code == 403 || res.code == 429) throw Problem("GitHub is busy. Try again in an hour.")
             if (!res.isSuccessful) throw Problem("GitHub answered with an error (${res.code}). Try again later.")
-            val j = JSONObject(res.body!!.string())
-            val assets = j.optJSONArray("assets") ?: return null
-            val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-                .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) } ?: return null
-            return Release(j.optString("tag_name").removePrefix("v"), plain(j.optString("body")), apk.getString("browser_download_url"),
-                apk.optLong("size"), apk.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
+            val text = res.body!!.string()
+            if (!beta) return release(JSONObject(text))
+            val all = JSONArray(text)
+            return (0 until all.length()).mapNotNull { release(all.getJSONObject(it)) }
+                .reduceOrNull { best, r -> if (newer(r.version, best.version)) r else best }
         }
+    }
+
+    /** Null when there is no phone app in it. */
+    private fun release(j: JSONObject): Release? {
+        val assets = j.optJSONArray("assets") ?: return null
+        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) } ?: return null
+        return Release(j.optString("tag_name").removePrefix("v"), plain(j.optString("body")), apk.getString("browser_download_url"),
+            apk.optLong("size"), apk.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
     }
 
     private suspend fun download(r: Release, to: File) {
@@ -209,7 +235,10 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
     companion object {
         private const val EVERY = 6 * 60 * 60 * 1000L
 
-        /** "0.6.0" is newer than "0.6.0-dev", which is newer than "0.5.0". */
+        /** "0.7.1-beta.2" as people say it: "0.7.1 beta 2". */
+        fun spoken(v: String) = v.replace('-', ' ').replace(Regex("(?<=[a-z])\\."), " ")
+
+        /** Oldest to newest: "0.6.0", "0.7.0-dev", "0.7.0-beta.1", "0.7.0-beta.2", "0.7.0". */
         fun newer(a: String, b: String): Boolean {
             fun nums(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
             val x = nums(a)
@@ -218,7 +247,15 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
                 val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
                 if (d != 0) return d > 0
             }
-            return '-' !in a && '-' in b
+            fun stage(v: String): Int { // how far along towards the version itself
+                val pre = v.substringAfter('-', "")
+                return when {
+                    '-' !in v -> Int.MAX_VALUE
+                    pre.startsWith("beta") -> 1 + (pre.substringAfter('.', "").toIntOrNull() ?: 0)
+                    else -> 0
+                }
+            }
+            return stage(a) > stage(b)
         }
 
         /** Release notes are Markdown; the phone shows plain text. */

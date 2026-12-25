@@ -17,6 +17,7 @@ leaves your network.
 - **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
 - **Calls:** String Deck finds the call on your PC in any app or browser tab (Google Meet, Teams, Zoom, Discord, Slack, Webex and others). A chip in the top bar shows it, red when you're muted, and opens the call's own buttons: mic, camera, share, raise hand and leave (hold to confirm), each showing the call's real state. The phone presses the call's own buttons, so only that call is muted, never the PC's mic. It also shows which apps are using the mic or camera, and has a shortcut to the PC's screen.
 - **Updates on the phone:** when a new version is on this GitHub page, the phone asks **Update now** or **Later**. It downloads the app, checks it against GitHub's checksum and opens Android's installer. The first time, Android asks you to allow String Deck to install apps. More > Updates shows what's new and turns the automatic check off.
+- **Stable or Beta:** on More > Updates, pick **Stable** for finished versions only, or **Beta** to get new features first (they can have bugs). Betas are the pre-releases on the [Releases](../../releases) page, made from the `dev` branch; stable versions come from `main`. On the PC, run the installer of the same version.
 - **Stays connected:** closing the Windows app leaves the agent running in the background (about 50 MB of memory, next to no CPU, and it rests while no phone is connected), so the phone keeps its connection. Turn that off in the app's settings to stop the agent with the window.
 - **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
 - **Home with controls:** the PC's readings share one slim strip, so there's room for sound, brightness and the call's mic, camera and leave buttons. Slide the sound card (or tap its tabs) to switch between the **PC's** volume and brightness and the **phone's** own. PC brightness sets the laptop's screen and external monitors that allow it (DDC/CI) together. The bigger readings are still there: Add tile > Ready-made.
@@ -70,7 +71,7 @@ logs every session and turns the hours into a CSV you can invoice from.
 2. Open **Stream** on the phone: a swipe beside Home, or More > Stream only. The first time, tap **Turn it on and open OBS**
    (with OBS closed), or in OBS choose Tools > WebSocket Server Settings > Enable WebSocket server. String Deck reads the port
    and password from OBS's own settings on the PC, so there's nothing to type.
-3. On **Graphics**, tap **Add to this scene** once per scene.
+3. On **Graphics**, tap a graphic or an effect. The first tap in a scene adds the graphics to it in OBS, as a transparent source on top.
 
 The graphics are a transparent web page that only this PC can open (`http://127.0.0.1:8767/`), so they also work in any
 streaming app with a browser source. **Clips** uses OBS's replay buffer: turn it on in OBS under Settings > Output.
