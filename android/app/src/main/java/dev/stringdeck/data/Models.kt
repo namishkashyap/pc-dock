@@ -82,8 +82,14 @@ data class Welcome(
     val model: String? = null, val ram: Double? = null, val ip: String? = null, val mac: String? = null,
 )
 
-/** One key on the Apps page. kind: app | run | link | key. icon: what to ask the PC for, or null. */
-data class LauncherItem(val name: String, val kind: String, val icon: String?, val action: String?)
+/**
+ * One key on the Apps page. kind: app | run | link | key | own. icon: what to ask the PC for, or null.
+ * [glyph] and [color] are the look you chose; [on] is set for on/off keys only; [own] is there for a key you made.
+ */
+data class LauncherItem(
+    val name: String, val kind: String, val icon: String?, val action: String?,
+    val page: String = "main", val glyph: String? = null, val color: String? = null, val on: Boolean? = null, val own: OwnKey? = null,
+)
 
 data class InstalledApp(val name: String, val id: String)
 

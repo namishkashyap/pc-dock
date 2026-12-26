@@ -91,6 +91,8 @@ fun <T> DragGrid(
     resize: ((T, Int, Int) -> T)? = null,
     minWidth: (T) -> Int = { 1 },
     fixed: (T) -> Boolean = { false },
+    /** Tiles whose own long press comes first, so holding them doesn't start editing. */
+    holds: (T) -> Boolean = { false },
     tile: @Composable (item: T, w: Int, h: Int, lifted: Boolean) -> Unit,
 ) {
     var local by remember { mutableStateOf(items) }
@@ -126,7 +128,7 @@ fun <T> DragGrid(
                     val cells0 = pack(list0.map(sizeOf), cols, rows)
                     val edit0 = now.value.third
                     val idx = cells0.indexOfFirst { it != null && rectOf(it).contains(down.position) }
-                    if (idx < 0 || fixed(list0[idx])) return@awaitEachGesture
+                    if (idx < 0 || fixed(list0[idx]) || (!edit0 && holds(list0[idx]))) return@awaitEachGesture
                     val r0 = rectOf(cells0[idx]!!)
                     val k = keyOf(list0[idx])
                     val sizing = edit0 && resize != null &&
@@ -199,8 +201,9 @@ fun <T> DragGrid(
                 }
             },
         ) {
-            val wiggle = rememberInfiniteTransition(label = "wiggle")
-            val angle by wiggle.animateFloat(-0.5f, 0.5f, infiniteRepeatable(tween(170), RepeatMode.Reverse), label = "angle")
+            // Only while editing: an animation that never ends keeps the phone drawing frames all day.
+            val angle = if (editing) rememberInfiniteTransition(label = "wiggle")
+                .animateFloat(-0.5f, 0.5f, infiniteRepeatable(tween(170), RepeatMode.Reverse), label = "angle").value else 0f
             local.forEachIndexed { i, item ->
                 val k = keyOf(item)
                 val lifted = k == dragKey

@@ -97,7 +97,7 @@ public sealed class AgentLink
         return true;
     }
 
-    static readonly string RunningPath = Path.Combine(
+    static readonly string RunningPath = Environment.GetEnvironmentVariable("STRINGDECK_RUNNING") ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StringDeck", "agent.json");
 
     /// <summary>The agent that is running now, wherever it was installed: it writes its port and code to agent.json.</summary>

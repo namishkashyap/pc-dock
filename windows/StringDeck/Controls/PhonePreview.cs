@@ -711,7 +711,7 @@ public sealed class PhonePreview : UserControl
     {
         int perRow = Math.Max(1, (int)((pw + Gap) / (96 + Gap)));
         int count = perRow * h;
-        var apps = AppCatalog.Apps.Take(count - 1).ToList();
+        var apps = AppCatalog.Apps.Where(a => a["page"] == null).Take(count - 1).ToList();
         var grid = new Grid { ColumnSpacing = Gap, RowSpacing = Gap };
         for (int c = 0; c < perRow; c++) grid.ColumnDefinitions.Add(new ColumnDefinition());
         for (int r = 0; r < h; r++) grid.RowDefinitions.Add(new RowDefinition());
@@ -720,7 +720,7 @@ public sealed class PhonePreview : UserControl
         {
             FrameworkElement icon = AppCatalog.Icon(AppCatalog.KeyOf(a)) is { } bmp
                 ? new Image { Source = bmp, Width = 34, Height = 34 }
-                : Icon(a["action"] != null ? "\uE765" : a["run"]?.ToString()?.Contains("://") == true ? "\uE774" : "\uE8A5", 28, B("text"));
+                : Icon(a["steps"] != null ? "\uE945" : a["action"] != null ? "\uE765" : a["run"]?.ToString()?.Contains("://") == true ? "\uE774" : "\uE8A5", 28, B("text"));
             Place(grid, Key(icon, a["name"]?.ToString() ?? ""), i++, perRow);
         }
         Place(grid, Key(Icon("\uF0E2", 28, B("text")), "All apps"), i, perRow);

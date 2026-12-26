@@ -86,9 +86,11 @@ VKS = {
     "ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "enter": 0x0D, "esc": 0x1B, "tab": 0x09, "space": 0x20,
     "backspace": 0x08, "delete": 0x2E, "insert": 0x2D, "home": 0x24, "end": 0x23, "pgup": 0x21, "pgdn": 0x22,
     "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "prtsc": 0x2C, "capslock": 0x14,
-    **{f"f{i}": 0x6F + i for i in range(1, 13)},
+    **{f"f{i}": 0x6F + i for i in range(1, 25)}, **{f"num{i}": 0x60 + i for i in range(10)},
+    "numplus": 0x6B, "numminus": 0x6D, "nummultiply": 0x6A, "numdivide": 0x6F, "numdot": 0x6E,
+    "plus": 0xBB, "minus": 0xBD, "comma": 0xBC, "period": 0xBE,
 }
-EXTENDED_VKS = {0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x5B, 0x2C}
+EXTENDED_VKS = {0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x5B, 0x2C, 0x6F}
 
 
 class MOUSEINPUT(ctypes.Structure):
@@ -193,6 +195,27 @@ def under_pointer() -> tuple:
             exe = os.path.splitext(os.path.basename(buf.value))[0].lower()
         k32.CloseHandle(h)
     return exe, cls.value
+
+
+def combo(keys: list):
+    """Hold the keys down in order and let them go in reverse, like a person pressing a shortcut."""
+    vks = [_vk(k) for k in keys][:5]
+    _send(*[_key(v) for v in vks])
+    time.sleep(0.02)
+    _send(*[_key(v, up=True) for v in reversed(vks)])
+
+
+def type_text(s: str):
+    """Type text into the app in front, whatever the keyboard layout."""
+    ev = []
+    for ch in s.replace("\r\n", "\n"):
+        if ch == "\n":
+            ev += [_key(0x0D), _key(0x0D, up=True)]
+            continue
+        for unit in _utf16(ch):
+            ev += [_key(0, scan=unit, flags=UNICODE), _key(0, up=True, scan=unit, flags=UNICODE)]
+    for i in range(0, len(ev), 64):
+        _send(*ev[i:i + 64])
 
 
 class Input:
@@ -301,21 +324,9 @@ class Input:
             else:
                 _send(_key(vk), _key(vk, up=True))
         elif t == "combo":
-            vks = [_vk(k) for k in msg.get("keys", [])][:5]
-            _send(*[_key(v) for v in vks])
-            time.sleep(0.02)
-            _send(*[_key(v, up=True) for v in reversed(vks)])
+            combo(msg.get("keys", []))
         elif t == "text":
-            s = str(msg.get("s", ""))[:2000]
-            ev = []
-            for ch in s.replace("\r\n", "\n"):
-                if ch == "\n":
-                    ev += [_key(0x0D), _key(0x0D, up=True)]
-                    continue
-                for unit in _utf16(ch):
-                    ev += [_key(0, scan=unit, flags=UNICODE), _key(0, up=True, scan=unit, flags=UNICODE)]
-            for i in range(0, len(ev), 64):
-                _send(*ev[i:i + 64])
+            type_text(str(msg.get("s", ""))[:2000])
 
 
 def _utf16(ch: str):

@@ -21,6 +21,9 @@ public sealed partial class ShortcutsPage : Page
     {
         public readonly string Id = Guid.NewGuid().ToString("N");
         public string? App, Action;
+        /// <summary>The key as the agent sent it: its page, look and steps, which this page doesn't change.</summary>
+        public JsonObject? Raw;
+        public bool Own => Raw?["steps"] != null;
         public TextBox Name = new() { Header = "Name", MaxLength = 40 };
         public TextBox? Run;
         public string? IconKey => AppCatalog.KeyOf(App, Run?.Text.Trim());
@@ -33,7 +36,7 @@ public sealed partial class ShortcutsPage : Page
         public override string ToString() => Name;
     }
 
-    const int Max = 48;
+    const int Max = 200;
     static readonly Dictionary<string, string> KeyGlyphs = new()
     {
         ["screen_record"] = "\uE7C8", ["snip"] = "\uE8C6", ["screenshot"] = "\uE722", ["show_desktop"] = "\uE7F4",
@@ -45,7 +48,7 @@ public sealed partial class ShortcutsPage : Page
     readonly List<Item> _items = new();
     Dictionary<string, string> _keyNames = new();
     List<Suggestion> _installed = new();
-    bool _loaded, _fetched, _stale;
+    bool _loaded, _fetched, _stale, _reload;
     string? _selected;
     DispatcherQueueTimer? _save;
 
@@ -117,10 +120,20 @@ public sealed partial class ShortcutsPage : Page
     {
         switch (msg["type"]?.ToString())
         {
-            case "apps_full" when !_loaded:
+            case "launcher" when _loaded && _save?.IsRunning != true && !Board.Busy:
+                // Changed on a phone (or saved from here): take the new list, unless something here isn't saved yet.
+                _reload = true;
+                _ = _link.Command("get_apps");
+                break;
+            case "apps_full" when !_loaded || (_reload && _save?.IsRunning != true && !Board.Busy):
+                _reload = false;
+                if (_loaded && JsonNode.DeepEquals(Build(), msg["items"])) break;
+                int at = _items.FindIndex(i => i.Id == _selected);
+                _items.Clear();
                 _loaded = true;
                 foreach (var a in msg["items"]?.AsArray().OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
-                    Add(a["name"]?.ToString() ?? "", a["app"]?.ToString(), a["action"]?.ToString(), a["run"]?.ToString(), save: false);
+                    Add(a["name"]?.ToString() ?? "", a["app"]?.ToString(), a["action"]?.ToString(), a["run"]?.ToString(), save: false, raw: a);
+                _selected = at >= 0 && at < _items.Count ? _items[at].Id : null;
                 Refresh();
                 break;
             case "keys":
@@ -162,13 +175,13 @@ public sealed partial class ShortcutsPage : Page
         return (n.Length > 0 ? n : name).Length > 40 ? (n.Length > 0 ? n : name)[..40] : (n.Length > 0 ? n : name);
     }
 
-    void Add(string name, string? app, string? action, string? run, bool save = true)
+    void Add(string name, string? app, string? action, string? run, bool save = true, JsonObject? raw = null)
     {
         if (_items.Count >= Max) { SavedText.Text = $"The dock holds up to {Max} keys."; return; }
-        var it = new Item { App = app, Action = action };
+        var it = new Item { App = app, Action = action, Raw = (JsonObject?)raw?.DeepClone() };
         it.Name.Text = name;
         it.Name.TextChanged += (_, _) => { QueueSave(); RefreshBoard(); };
-        if (app == null && action == null)
+        if (app == null && action == null && !it.Own)
         {
             it.Run = new TextBox { Header = "Opens", Text = run ?? "", PlaceholderText = @"C:\Users\you\Downloads, notepad.exe or https://…" };
             it.Run.TextChanged += (_, _) => { QueueSave(); RefreshBoard(); };
@@ -238,7 +251,8 @@ public sealed partial class ShortcutsPage : Page
     }
 
     FrameworkElement Glyph(Item it, double size) =>
-        it.Action != null ? new FontIcon { Glyph = KeyGlyphs.GetValueOrDefault(it.Action, "\uE765"), FontSize = size * 0.8 }
+        it.Own ? new FontIcon { Glyph = "\uE945", FontSize = size * 0.8 }
+        : it.Action != null ? new FontIcon { Glyph = KeyGlyphs.GetValueOrDefault(it.Action, "\uE765"), FontSize = size * 0.8 }
         : AppCatalog.Icon(it.IconKey) is { } bmp ? new Image { Source = bmp, Width = size, Height = size }
         : new FontIcon { Glyph = it.Run?.Text.Contains("://") == true ? "\uE774" : "\uE8A5", FontSize = size * 0.8 };
 
@@ -309,9 +323,9 @@ public sealed partial class ShortcutsPage : Page
         {
             detail = new TextBlock
             {
-                Text = it.App != null ? "App on this PC" : $"Key · {_keyNames.GetValueOrDefault(it.Action!, it.Action!)}",
+                Text = it.Own ? "Your own key. Change what it does on the phone: hold a key on the Apps page, then tap this one." : it.App != null ? "App on this PC" : $"Key · {_keyNames.GetValueOrDefault(it.Action!, it.Action!)}",
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6),
+                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap,
             };
         }
         Grid.SetColumn(detail, 2);
@@ -384,17 +398,23 @@ public sealed partial class ShortcutsPage : Page
         _save.Start();
     }
 
-    void Save()
+    void Save() => _ = _link.Command("set_apps", new JsonObject { ["apps"] = Build() });
+
+    JsonArray Build()
     {
         var apps = new JsonArray();
         foreach (var it in _items)
         {
             var name = it.Name.Text.Trim();
-            if (it.App != null && name.Length > 0) apps.Add((JsonNode)new JsonObject { ["name"] = name, ["app"] = it.App });
-            else if (it.Action != null) apps.Add((JsonNode)new JsonObject { ["name"] = name, ["action"] = it.Action });
-            else if (it.Run != null && name.Length > 0 && it.Run.Text.Trim().Length > 0)
-                apps.Add((JsonNode)new JsonObject { ["name"] = name, ["run"] = it.Run.Text.Trim() });
+            var key = (JsonObject?)it.Raw?.DeepClone() ?? new JsonObject();
+            if (name.Length > 0) key["name"] = name;
+            if (it.Own) { apps.Add((JsonNode)key); continue; }
+            if (it.App != null && name.Length > 0) key["app"] = it.App;
+            else if (it.Action != null) key["action"] = it.Action;
+            else if (it.Run != null && name.Length > 0 && it.Run.Text.Trim().Length > 0) key["run"] = it.Run.Text.Trim();
+            else continue;
+            apps.Add((JsonNode)key);
         }
-        _ = _link.Command("set_apps", new JsonObject { ["apps"] = apps });
+        return apps;
     }
 }

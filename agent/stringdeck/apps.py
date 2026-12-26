@@ -4,6 +4,8 @@ A launcher item in config.json is one of:
   {"name": "Figma", "app": "com.squirrel.Figma.Figma"}   an app from the Start menu (its AppUserModelID)
   {"name": "Downloads", "run": "%USERPROFILE%\\Downloads"} a file, folder, program or link
   {"name": "Screen record", "action": "screen_record"}    a built-in key (see KEYS)
+  {"name": "Export", "steps": [...], ...}                 a key you made yourself (see keys.py)
+Any of them can also have "page", "icon" and "color".
 """
 import ctypes
 import json
@@ -269,13 +271,17 @@ def clean(item) -> dict | None:
     """A launcher item made safe to store, or None."""
     if not isinstance(item, dict):
         return None
+    from . import keys  # it needs this module too
+    if item.get("steps"):
+        return keys.clean(item)
+    look = keys.look(item)
     name = str(item.get("name", "")).strip()[:40]
     if item.get("action") in KEYS:
-        return {"name": name or KEYS[item["action"]][0], "action": item["action"]}
+        return {"name": name or KEYS[item["action"]][0], "action": item["action"], **look}
     if item.get("app"):
-        return {"name": name or "App", "app": str(item["app"]).strip()[:300]} if name else None
+        return {"name": name, "app": str(item["app"]).strip()[:300], **look} if name else None
     run = str(item.get("run", "")).strip()[:400]
-    return {"name": name, "run": run} if name and run else None
+    return {"name": name, "run": run, **look} if name and run else None
 
 
 def seed(current: list) -> list:

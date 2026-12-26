@@ -89,6 +89,9 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val launcher = MutableStateFlow<List<LauncherItem>>(emptyList())
     val icons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val installed = MutableStateFlow<List<InstalledApp>?>(null)
+    val keyPages = MutableStateFlow<List<KeyPage>?>(null)
+    val layouts = MutableStateFlow<List<KeyLayout>?>(null)
+    @Volatile private var recorded: List<String>? = null
     val clips = MutableStateFlow<List<Clip>>(emptyList())
     val transfer = MutableStateFlow<Transfer?>(null)
     val latency = MutableStateFlow<Int?>(null)
@@ -313,14 +316,13 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             }
             "launcher" -> {
                 val a = j.optJSONArray("items") ?: return
-                val items = List(a.length()) {
-                    val o = a.getJSONObject(it)
-                    LauncherItem(o.optString("name"), o.optString("kind"), o.optString("icon").takeIf { k -> k.isNotBlank() && k != "null" },
-                        o.optString("action").takeIf { k -> k.isNotBlank() && k != "null" })
-                }
+                val items = List(a.length()) { parseLauncherItem(a.getJSONObject(it)) }
+                keyPages.value = parseKeyPages(j.optJSONArray("pages"))
                 launcher.value = items
                 items.mapNotNull { it.icon }.forEach(::requestIcon)
             }
+            "layouts" -> layouts.value = parseLayouts(j.optJSONArray("items"))
+            "recorded" -> recorded = j.optJSONArray("keys")?.let { a -> List(a.length()) { a.optString(it) } }
             "icon" -> {
                 val key = j.optString("key")
                 val b64 = if (j.isNull("png")) null else j.optString("png")
@@ -395,6 +397,28 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             if (bmp != null) icons.update { it + (key to bmp.asImageBitmap()) }
             else if (conn.value is Conn.Live) send("get_icon", mapOf("key" to key))
             else iconRequests.remove(key)
+        }
+    }
+
+    /** A change that a form waits for: [done] gets null when it worked, or what went wrong. */
+    fun ask(action: String, args: Map<String, Any>, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            val r = request(action, args)
+            when {
+                r == null -> done("The PC didn't answer. Try again.")
+                !r.optBoolean("ok") -> done(r.optString("message").ifBlank { "That didn't work" })
+                else -> { done(null); if (!r.isNull("message")) say(r.optString("message"), true) }
+            }
+        }
+    }
+
+    /** Waits for one shortcut on the PC's keyboard, ten seconds at most; null when nothing was pressed. */
+    fun recordKeys(done: (List<String>?) -> Unit) {
+        viewModelScope.launch {
+            recorded = null
+            val r = request("record_keys", timeoutMs = 14_000)
+            if (r != null && !r.optBoolean("ok")) say(r.optString("message"), false)
+            done(recorded)
         }
     }
 

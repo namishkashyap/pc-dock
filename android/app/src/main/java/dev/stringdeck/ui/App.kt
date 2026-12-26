@@ -136,6 +136,8 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val launcher by vm.launcher.collectAsStateWithLifecycle()
     val icons by vm.icons.collectAsStateWithLifecycle()
     val installed by vm.installed.collectAsStateWithLifecycle()
+    val keyPages by vm.keyPages.collectAsStateWithLifecycle()
+    val layouts by vm.layouts.collectAsStateWithLifecycle()
     val clips by vm.clips.collectAsStateWithLifecycle()
     val transfer by vm.transfer.collectAsStateWithLifecycle()
     val latency by vm.latency.collectAsStateWithLifecycle()
@@ -273,7 +275,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                                 AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
                             }
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
-                                vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" })
+                                vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" }, KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys))
                             Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt) { meetOpen = true }
                             Dest.Focus -> FocusScreen(focus, vm::sendFocusLog)
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)

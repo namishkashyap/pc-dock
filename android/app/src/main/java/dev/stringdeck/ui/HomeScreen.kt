@@ -643,8 +643,9 @@ private fun AppKeys(apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, s
         val rowH = (maxHeight - S.gap * (rows - 1)) / rows
         val nameH = with(androidx.compose.ui.platform.LocalDensity.current) { T.label.lineHeight.toDp() }
         val iconSize = (rowH - 16.dp - 6.dp - nameH).coerceIn(20.dp, 34.dp)
-        val n = (if (showAll) slots - 1 else slots).coerceAtMost(apps.size)
-        val keys = apps.take(n).mapIndexed { i, a -> a to { if (!editing) send("launch", mapOf("index" to i)) } } +
+        // Home shows the first page of keys; the PC knows each key by its place among all of them.
+        val keys = apps.withIndex().filter { it.value.page == "main" }.take(if (showAll) slots - 1 else slots)
+            .map { (i, a) -> a to { if (!editing) send("launch", mapOf("index" to i)) } } +
             (if (showAll) listOf(LauncherItem("All apps", "key", null, null) to { if (!editing) open("apps") }) else emptyList())
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(S.gap)) {
             keys.chunked(perRow).forEach { row ->

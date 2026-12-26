@@ -12,7 +12,11 @@ Pair by asking (no code typed): client -> {"type":"pair_request","name":"Pixel 7
   client -> {"type":"cmd","id":7,"action":"lock","args":{}}
   agent  -> {"type":"result","id":7,"ok":true,"message":"Locked"}
 Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key","icon":key|null,"action"}]}
-  client -> launch{index}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
+  Also in launcher: "pages":[{"id","name"}], and per item "page", "glyph", "color", and for your own keys "own" (keys.py) and "on".
+  client -> set_key{index?, page, item}, set_look{index,name,icon,color}, key_page{index,page}, try_steps{steps}, page_add{name},
+  page_rename{id,name}, page_remove{id}, record_keys -> {"type":"recorded","keys"} (one shortcut from the PC's keyboard), record_stop,
+  layout_list -> {"type":"layouts"}, layout_save{name}, layout_load{file}
+  client -> launch{index, hold?}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
   get_wallpaper -> {"type":"wallpaper","data":base64 JPEG|null} (the desktop picture, for the ambient page),
             add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles, cols?, rows?}
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
@@ -48,6 +52,7 @@ from websockets.exceptions import ConnectionClosed
 
 from . import config as config_store
 from . import apps as launcher
+from . import keys as own_keys
 from . import brightness, clipboard, controls, dockconfig, media, meeting, obs, overlay, pcinfo, screen, wallpaper
 from .assistant import Assistant
 from .sensors import SensorThread, Stats
@@ -55,8 +60,13 @@ from .sensors import SensorThread, Stats
 VERSION = "0.7.1-beta.1"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
-INBOX = Path.home() / "Downloads" / "String Deck"
+INBOX = Path(os.environ.get("STRINGDECK_INBOX", Path.home() / "Downloads" / "String Deck"))
+LAYOUTS = INBOX / "Layouts"
 MAX_FILE = 2 * 2**30
+
+
+# Commands that can run for seconds: a key's steps (with waits), and waiting for a shortcut on the PC's keyboard.
+TAKES_A_WHILE = {"launch", "try_steps", "record_keys"}
 
 
 class Client:
@@ -85,7 +95,13 @@ class Agent:
         if not self.cfg.get("launcher_seeded"):
             self.cfg["apps"] = launcher.seed(self.cfg.get("apps") or [])
             self.cfg["launcher_seeded"] = True
-        self.cfg["apps"] = [c for c in (launcher.clean(a) for a in self.cfg["apps"]) if c]
+        self.cfg["key_pages"] = own_keys.pages(self.cfg.get("key_pages"))
+        self.cfg["apps"] = own_keys.settle([c for c in (launcher.clean(a) for a in self.cfg["apps"]) if c], self.cfg["key_pages"])
+        self.key_on = set()         # ids of the on/off keys that are on
+        self._key_runs = {}         # id of a key whose steps are running -> (task, how long its waits are)
+        self._recording = None      # the client whose key editor waits for a shortcut
+        self._tasks = set()
+        self.recorder = own_keys.Recorder()
         self.details = {}
         self.clips = []        # last 20 clipboard entries, newest last
         self._clip_seq = clipboard.sequence()
@@ -168,9 +184,16 @@ class Agent:
         items = []
         for a in self.cfg["apps"]:
             run = a.get("run", "")
-            kind = "key" if a.get("action") else "app" if a.get("app") else "link" if "://" in run or run.endswith(":") else "run"
-            items.append({"name": a["name"], "kind": kind, "icon": launcher.icon_key(a), "action": a.get("action")})
-        return json.dumps({"type": "launcher", "items": items})
+            kind = "own" if a.get("steps") else "key" if a.get("action") else "app" if a.get("app") else "link" if "://" in run or run.endswith(":") else "run"
+            it = {"name": a["name"], "kind": kind, "icon": launcher.icon_key(a), "action": a.get("action"),
+                  "page": a.get("page", "main"), "glyph": a.get("icon"), "color": a.get("color")}
+            if kind == "own":
+                on = a["id"] in self.key_on
+                it.update(on=on, own=a)
+                if on and a.get("off", {}).get("name"):
+                    it["name"] = a["off"]["name"]
+            items.append(it)
+        return json.dumps({"type": "launcher", "items": items, "pages": self.cfg["key_pages"]})
 
     def _launcher_changed(self):
         config_store.save(self.cfg)
@@ -242,6 +265,56 @@ class Agent:
                 await asyncio.sleep(0.1)
         return added
 
+    # ---------- your own keys ----------
+
+    def _room_on(self, page) -> dict:
+        """{"page": id} for a key that goes there ({} for the first page), after checking there is room."""
+        page = page if any(p["id"] == page for p in self.cfg["key_pages"]) else "main"
+        if len(self.cfg["apps"]) >= own_keys.MAX_KEYS or \
+                sum(a.get("page", "main") == page for a in self.cfg["apps"]) >= own_keys.MAX_PER_PAGE:
+            raise ValueError("This page is full. Add another page")
+        return {} if page == "main" else {"page": page}
+
+    def _own_index(self, args: dict) -> int:
+        """Which key is being changed: by its id, since another phone may have moved the keys meanwhile."""
+        kid = (args.get("item") or {}).get("id")
+        i = next((i for i, a in enumerate(self.cfg["apps"]) if a.get("steps") and a["id"] == kid), None)
+        if i is None:
+            raise ValueError("That key is gone")
+        return i
+
+    async def _run_steps(self, client: Client, kid: str, steps: list):
+        """Do the steps. A second tap stops a key that waits for long; on a quick one it is ignored."""
+        if kid in self._key_runs:
+            task, waits = self._key_runs[kid]
+            if waits >= 2000:
+                task.cancel()
+            return False
+        task = asyncio.ensure_future(own_keys.run(steps, lambda action, args: self.run_cmd(client, action, args)))
+        self._key_runs[kid] = task, sum(s.get("ms", 0) for s in steps)
+        try:
+            await asyncio.wait([task])
+            if task.cancelled():
+                raise ValueError("Stopped")
+            task.result()
+            return True
+        finally:
+            del self._key_runs[kid]
+
+    async def _press(self, client: Client, item: dict, hold: bool):
+        kid = item["id"]
+        if hold and item.get("hold"):
+            await self._run_steps(client, kid, item["hold"]["steps"])
+        elif item.get("off"):
+            on = kid in self.key_on
+            if not await self._run_steps(client, kid, item["off"]["steps"] if on else item["steps"]):
+                return None
+            (self.key_on.discard if on else self.key_on.add)(kid)
+            self._send_all(self.launcher_msg())
+        else:
+            await self._run_steps(client, kid, item["steps"])
+        return None
+
     # ---------- commands ----------
 
     async def run_cmd(self, client: Client, action: str, args: dict):
@@ -289,7 +362,10 @@ class Agent:
         if action == "cancel_shutdown":
             return controls.cancel_shutdown()
         if action == "launch":
-            return await blocking(launcher.launch, self.cfg["apps"][int(args["index"])])
+            item = self.cfg["apps"][int(args["index"])]
+            if item.get("steps"):
+                return await self._press(client, item, bool(args.get("hold")))
+            return await blocking(launcher.launch, item)
         if action == "get_icon":
             key = str(args.get("key", ""))
             if key not in {launcher.icon_key(a) for a in self.cfg["apps"]} and not key.startswith("app:"):
@@ -303,19 +379,18 @@ class Agent:
             items = await blocking(launcher.installed, bool(args.get("refresh")))
             return {"type": "installed", "items": items}
         if action == "add_app":
-            if len(self.cfg["apps"]) >= 48:
-                raise ValueError("The launcher is full (48 apps)")
+            page = self._room_on(args.get("page"))
             hit = next((a for a in await blocking(launcher.installed) if a["id"] == args.get("id")), None)
             if not hit:
                 raise ValueError("That app isn't installed on the PC")
             name = launcher.short_name(str(args.get("name") or hit["name"]))
-            self.cfg["apps"].append({"name": name, "app": hit["id"]})
+            self.cfg["apps"].append({"name": name, "app": hit["id"], **page})
             self._launcher_changed()
             return f"Added {name}"
         if action == "add_key":
             if args.get("action") not in launcher.KEYS:
                 raise ValueError("Unknown key")
-            self.cfg["apps"].append(launcher.clean({"action": args["action"]}))
+            self.cfg["apps"].append(launcher.clean({"action": args["action"], **self._room_on(args.get("page"))}))
             self._launcher_changed()
             return f"Added {launcher.KEYS[args['action']][0]}"
         if action == "remove_app":
@@ -328,6 +403,94 @@ class Agent:
             self.cfg["apps"].insert(to, self.cfg["apps"].pop(i))
             self._launcher_changed()
             return None
+        if action == "set_key":  # a key of your own, new (no index) or changed
+            item = own_keys.clean({**(args.get("item") or {}), "page": args.get("page")})
+            if not item:
+                raise ValueError("A key needs a name and at least one step")
+            if args.get("index") is None:
+                self._room_on(args.get("page"))
+                item["id"] = secrets.token_hex(4)
+                self.cfg["apps"].append(item)
+            else:
+                i = self._own_index(args)
+                item["id"] = self.cfg["apps"][i]["id"]
+                self.cfg["apps"][i] = item
+                self.key_on.discard(item["id"])
+            own_keys.settle(self.cfg["apps"], self.cfg["key_pages"])
+            self._launcher_changed()
+            return f"Saved {item['name']}"
+        if action == "set_look":  # the name, icon and colour of any key
+            i = int(args["index"])
+            old = self.cfg["apps"][i]
+            new = launcher.clean({**old, "name": args.get("name") or old["name"], "icon": args.get("icon"), "color": args.get("color")})
+            self.cfg["apps"][i] = new or old
+            self._launcher_changed()
+            return None
+        if action == "try_steps":  # the editor's Test button
+            steps = own_keys._steps(args.get("steps"))
+            if not steps:
+                raise ValueError("Nothing to try yet")
+            await self._run_steps(client, "try", steps)
+            return None
+        if action == "record_keys":
+            self._recording = client
+            try:
+                return {"type": "recorded", "keys": await blocking(self.recorder.record)}
+            finally:
+                self._recording = None
+        if action == "record_stop":
+            self.recorder.stop()
+            return None
+        if action == "key_page":  # move a key to another page
+            i = int(args["index"])
+            page = self._room_on(args.get("page"))
+            item = self.cfg["apps"].pop(i)
+            item.pop("page", None)
+            self.cfg["apps"].append({**item, **page})
+            self._launcher_changed()
+            return None
+        if action == "page_add":
+            ps = self.cfg["key_pages"]
+            if len(ps) >= own_keys.MAX_PAGES:
+                raise ValueError(f"{own_keys.MAX_PAGES} pages is the most")
+            ps.append({"id": secrets.token_hex(4), "name": str(args.get("name") or "").strip()[:24] or f"Page {len(ps) + 1}"})
+            self._launcher_changed()
+            return None
+        if action == "page_rename":
+            name = str(args.get("name") or "").strip()[:24]
+            for p in self.cfg["key_pages"]:
+                if p["id"] == args.get("id") and name:
+                    p["name"] = name
+            self._launcher_changed()
+            return None
+        if action == "page_remove":  # only an empty page goes: its keys are moved or removed first
+            pid = args.get("id")
+            if pid == "main":
+                raise ValueError("The first page stays")
+            if any(a.get("page") == pid for a in self.cfg["apps"]):
+                raise ValueError("Move or remove this page's keys first")
+            self.cfg["key_pages"] = [p for p in self.cfg["key_pages"] if p["id"] != pid]
+            self._launcher_changed()
+            return None
+        if action == "layout_list":
+            return {"type": "layouts", "items": await blocking(own_keys.layouts, [LAYOUTS, INBOX])}
+        if action == "layout_save":
+            name = str(args.get("name") or "").strip() or time.strftime("Keys %Y-%m-%d")
+            path = await blocking(own_keys.save_layout, LAYOUTS, name, self.cfg["apps"], self.cfg["key_pages"])
+            return f"Saved {path.name} in Downloads\\String Deck\\Layouts"
+        if action == "layout_load":
+            name = os.path.basename(str(args.get("file", "")))
+            path = next((d / name for d in (LAYOUTS, INBOX) if name.endswith(own_keys.EXT) and (d / name).is_file()), None)
+            if not path:
+                raise ValueError("That layout isn't on the PC any more")
+            ps, items = await blocking(own_keys.read_layout, path)
+            if not items:
+                raise ValueError("There are no keys in that layout")
+            await blocking(own_keys.save_layout, LAYOUTS, time.strftime("Before change %Y-%m-%d %H.%M"), self.cfg["apps"], self.cfg["key_pages"])
+            self.cfg["key_pages"], self.cfg["apps"] = ps, items
+            self.key_on.clear()
+            self._launcher_changed()
+            return "Your keys are changed. The ones you had are saved in Layouts too"
         if action == "set_tiles":  # the phone rearranged its home screen
             if dockconfig.for_phone(self._dock_eff, client.tiles) is not self._dock_eff:
                 raise ValueError("Update String Deck on this phone to rearrange Home")
@@ -438,7 +601,8 @@ class Agent:
         if action == "get_apps":
             return {"type": "apps_full", "items": self.cfg["apps"]}
         if action == "set_apps":
-            self.cfg["apps"] = [c for c in (launcher.clean(a) for a in (args.get("apps") or [])[:48]) if c]
+            items = [c for c in (launcher.clean(a) for a in (args.get("apps") or [])[:own_keys.MAX_KEYS]) if c]
+            self.cfg["apps"] = own_keys.settle(items, self.cfg["key_pages"])
             self._launcher_changed()
             return "Apps saved"
         if action == "get_keys":
@@ -594,28 +758,44 @@ class Agent:
                     continue
                 if msg.get("type") != "cmd":
                     continue
-                action = msg.get("action", "")
-                reply = {"type": "result", "id": msg.get("id"), "action": action}
-                try:
-                    out = await self.run_cmd(client, action, msg.get("args") or {})
-                    if isinstance(out, dict):  # a data reply (presets, icons...)
-                        await ws.send(json.dumps(out))
-                        out = None
-                    reply.update(ok=True, message=out)
-                except Exception as e:
-                    reply.update(ok=False, message=str(e) or e.__class__.__name__)
-                await ws.send(json.dumps(reply))
-                if action in REFRESHES_STATE:
-                    self._stats_soon()  # show the new volume/brightness everywhere at once
+                if msg.get("action") in TAKES_A_WHILE:  # the phone's other taps don't wait for it
+                    task = asyncio.create_task(self._answer(client, msg))
+                    self._tasks.add(task)
+                    task.add_done_callback(self._tasks.discard)
+                else:
+                    await self._answer(client, msg)
         except ConnectionClosed:
             pass
         finally:
             for tid in [t for t, u in self._uploads.items() if u["client"] is client]:
                 self._file_abort(tid)
+            if self._recording is client:  # nobody is waiting for the shortcut any more
+                self.recorder.stop()
             self.clients.pop(ws, None)
             self._watchers_changed()
             self._send_all(self.clients_msg(), role="admin")
             print(f"[dock] {role} disconnected ({ip})")
+
+    async def _answer(self, client: Client, msg: dict):
+        """Do one command and tell the phone how it went."""
+        action = msg.get("action", "")
+        reply = {"type": "result", "id": msg.get("id"), "action": action}
+        try:
+            out = await self.run_cmd(client, action, msg.get("args") or {})
+            if isinstance(out, dict):  # a data reply (presets, icons...)
+                await client.ws.send(json.dumps(out))
+                out = None
+            reply.update(ok=True, message=out)
+        except ConnectionClosed:
+            return
+        except Exception as e:
+            reply.update(ok=False, message=str(e) or e.__class__.__name__)
+        try:
+            await client.ws.send(json.dumps(reply))
+        except ConnectionClosed:
+            return
+        if action in REFRESHES_STATE:
+            self._stats_soon()  # show the new volume/brightness everywhere at once
 
     # ---------- remote screen ----------
 
