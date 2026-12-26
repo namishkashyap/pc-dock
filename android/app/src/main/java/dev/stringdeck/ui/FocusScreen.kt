@@ -2,6 +2,12 @@ package dev.stringdeck.ui
 
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.foundation.BorderStroke
+import dev.stringdeck.ui.theme.Dock
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Edit
@@ -13,9 +19,6 @@ import androidx.compose.animation.core.RepeatMode
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -516,78 +519,109 @@ fun FocusChip(f: Focus, onClick: () -> Unit) {
 }
 
 /**
- * The focus screen: black, the time and the project, nothing else. Leaving it doesn't stop the timer;
- * ending the stretch needs a hold, so a stray tap can't.
+ * The focus view: the time as big as the phone's screen allows, on black. Everything else is one quiet line above it:
+ * what you're on, and small Pause, End (hold) and Leave buttons in the corner.
  */
 @Composable
 fun FocusMode(f: Focus, safe: SafeEdges) {
     val now = rememberTick()
     BackHandler { f.fullScreen = false }
-    val elapsed = f.elapsed(now)
-    val block = f.blockMin * 60_000L
-    val onBreak = f.breakUntil > now
-    val shown = when {
-        onBreak -> f.breakUntil - now
-        f.running && block > 0 -> block - elapsed
-        else -> elapsed
-    }
-    Box(Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, indication = null) {}
-        .padding(safe.padding).padding(24.dp)) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                when {
-                    f.finished != null -> "Block done"
-                    onBreak -> "Break"
-                    f.paused -> "Paused · " + (f.project?.name ?: "Focus")
-                    else -> f.project?.name ?: "Focus"
-                },
-                style = T.title.copy(fontWeight = FontWeight.Normal), color = Color.White.copy(alpha = 0.6f), maxLines = 1,
-            )
-            val text = if (f.finished != null) timerText(f.finished!!.ms) else timerText(shown)
-            Digits(text, T.display(if (text.length > 5) 150f else 200f, f.digits, FontWeight.Light), if (f.paused) C.warm else Color.White, ghost = 0.06f,
-                modifier = Modifier.padding(vertical = 12.dp))
-            if (f.running && block > 0) {
-                SegmentBar((elapsed / block.toFloat()).coerceIn(0f, 1f), if (f.paused) C.warm else C.accent,
-                    Modifier.width(560.dp).height(8.dp), segments = 50)
-            }
-            Spacer(Modifier.height(28.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    f.finished != null -> {
-                        PrimaryButton("Take 5", { f.takeBreak(5) }, Modifier.width(140.dp))
-                        PrimaryButton("Another round", { f.start() }, Modifier.width(180.dp))
-                    }
-                    onBreak -> PrimaryButton("Start the next block", { f.start() }, Modifier.width(220.dp))
-                    f.running -> {
-                        Box(
-                            Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f))
-                                .clickable(role = Role.Button) { if (f.paused) f.resume() else f.pause() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(if (f.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                                contentDescription = if (f.paused) "Resume" else "Pause", tint = Color.White, modifier = Modifier.size(30.dp))
-                        }
-                        HoldButton(Icons.Outlined.Stop, "End and log it", { f.stop(); f.fullScreen = false }, Modifier.width(240.dp), color = C.accent)
-                    }
-                    else -> PrimaryButton("Start", { f.start() }, Modifier.width(160.dp))
+    val t = TimerState(f, now)
+    val accent = when { t.onBreak || f.finished != null -> C.accent2; f.paused -> C.warm; else -> C.accent }
+    val quiet = Color.White.copy(alpha = 0.7f)
+    // Digits this big stay put for hours, so the picture creeps a little every minute to spare the screen.
+    val step = if (Dock.config.behavior.burnInShift) (now / 60_000L % 4).toInt() else 0
+    val drift = listOf(0 to 0, 4 to 0, 4 to 4, 0 to 4)[step]
+    Column(Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, indication = null) {}
+        .padding(safe.padding).padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 14.dp).offset(drift.first.dp, drift.second.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                val name = f.finished?.name ?: f.project?.name ?: "Focus"
+                Text(if (f.running && !f.paused) name else "${t.word} · $name", style = T.body, color = if (f.paused) C.warm else quiet,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (f.silence && f.canSilence && f.running) {
+                    Spacer(Modifier.width(10.dp))
+                    Icon(Icons.Outlined.DoNotDisturbOn, contentDescription = "Phone silenced", tint = Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(18.dp))
                 }
             }
+            when {
+                f.finished != null -> {
+                    CornerButton(null, "Take 5", accent) { f.takeBreak(5) }
+                    CornerButton(Icons.Outlined.Replay, "Again", quiet) { f.start() }
+                }
+                t.onBreak -> CornerButton(Icons.Outlined.PlayArrow, "Next block", accent) { f.start() }
+                f.running -> {
+                    if (f.paused) CornerButton(Icons.Outlined.PlayArrow, "Resume", accent) { f.resume() }
+                    else CornerButton(Icons.Outlined.Pause, "Pause", quiet) { f.pause() }
+                    HoldButton(Icons.Outlined.Stop, "End", { f.stop(); f.fullScreen = false }, Modifier.widthIn(min = 96.dp), color = quiet, small = true)
+                }
+                else -> CornerButton(Icons.Outlined.PlayArrow, "Start", accent) { f.start() }
+            }
+            CornerButton(Icons.Outlined.FullscreenExit, "Leave", quiet) { f.fullScreen = false }
         }
-        Row(
-            Modifier.align(Alignment.TopEnd).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                .clickable(role = Role.Button) { f.fullScreen = false }.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.FullscreenExit, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+        BigDigits(f.finished?.let { timerText(it.ms) } ?: timerText(t.shown), f.digits, if (f.paused) C.warm else Color.White,
+            Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
+        if (f.running && t.block > 0 || t.onBreak) SegmentBar(t.progress, accent, Modifier.fillMaxWidth().height(6.dp), segments = 60)
+    }
+}
+
+/** A small outlined button for the focus view's corner. */
+@Composable
+private fun CornerButton(icon: androidx.compose.ui.graphics.vector.ImageVector?, label: String, color: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(shape).border(1.dp, color.copy(alpha = color.alpha * 0.4f), shape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Leave", style = T.text, color = Color.White.copy(alpha = 0.7f))
         }
-        AnimatedVisibility(f.silence && f.canSilence && f.running, Modifier.align(Alignment.TopStart), enter = fadeIn(), exit = fadeOut()) {
-            Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.DoNotDisturbOn, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Phone silenced", style = T.label, color = Color.White.copy(alpha = 0.5f))
+        Text(label, style = T.text, color = color, maxLines = 1)
+    }
+}
+
+/**
+ * The time drawn to fill its space. The size comes from the shape of the digits themselves (every digit measured as an 8,
+ * the widest), not from the font's line height, so nothing is wasted above or below and the size never jumps between seconds.
+ */
+@Composable
+private fun BigDigits(text: String, digits: String, color: Color, modifier: Modifier) {
+    val style = T.display(100f, digits, FontWeight.Light)
+    val face by LocalFontFamilyResolver.current.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal)
+    val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    Canvas(modifier.semantics { contentDescription = "Timer $text" }) {
+        // Past an hour the seconds get smaller, so the hours and minutes stay big.
+        val long = text.count { it == ':' } == 2
+        val parts = if (long) listOf(text.substringBeforeLast(':') to 1f, text.substringAfterLast(':') to 0.42f) else listOf(text to 1f)
+        paint.typeface = face as? android.graphics.Typeface
+        paint.fontFeatureSettings = "tnum"
+        paint.letterSpacing = if (digits == "clean") -0.025f else 0f
+        fun eights(s: String) = s.map { if (it.isDigit()) '8' else it }.joinToString("")
+        val boxes = parts.map { (s, scale) ->
+            paint.textSize = 200f * scale
+            android.graphics.Rect().also { paint.getTextBounds(eights(s), 0, s.length, it) }
+        }
+        val gap = 26f
+        val wide = boxes.sumOf { it.width() } + gap * (boxes.size - 1)
+        val high = boxes[0].height()
+        if (wide <= 0f || high <= 0) return@Canvas
+        val k = minOf(size.width / wide, size.height / high)
+        var left = (size.width - wide * k) / 2
+        val y = (size.height - high * k) / 2 - boxes[0].top * k   // one baseline for both
+        drawIntoCanvas { c ->
+            parts.forEachIndexed { i, (s, scale) ->
+                paint.textSize = 200f * scale * k
+                val x = left - boxes[i].left * k
+                if (digits == "lcd") {
+                    paint.color = color.copy(alpha = 0.06f).toArgb()
+                    c.nativeCanvas.drawText(eights(s), x, y, paint)
+                }
+                paint.color = color.copy(alpha = if (i == 0) 1f else 0.7f).toArgb()
+                c.nativeCanvas.drawText(s, x, y, paint)
+                left += (boxes[i].width() + gap) * k
             }
         }
     }

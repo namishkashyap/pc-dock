@@ -19,6 +19,7 @@ leaves your network.
 - **Updates on the phone:** when a new version is on this GitHub page, the phone asks **Update now** or **Later**. It downloads the app, checks it against GitHub's checksum and opens Android's installer. The first time, Android asks you to allow String Deck to install apps. More > Updates shows what's new and turns the automatic check off.
 - **Stable or Beta:** on More > Updates, pick **Stable** for finished versions only, or **Beta** to get new features first (they can have bugs). Betas are the pre-releases on the [Releases](../../releases) page, made from the `dev` branch; stable versions come from `main`. On the PC, run the installer of the same version.
 - **Stays connected:** closing the Windows app leaves the agent running in the background (about 50 MB of memory, next to no CPU, and it rests while no phone is connected), so the phone keeps its connection. Turn that off in the app's settings to stop the agent with the window.
+- **Bigger focus screen:** the time fills the phone from edge to edge, with small Pause, End (hold) and Leave buttons in the corner.
 - **Focus:** a timer for your work, by client or project. See your hours and earnings, and send a CSV to the PC for invoices.
 - **Home with controls:** the PC's readings share one slim strip, so there's room for sound, brightness and the call's mic, camera and leave buttons. Slide the sound card (or tap its tabs) to switch between the **PC's** volume and brightness and the **phone's** own. PC brightness sets the laptop's screen and external monitors that allow it (DDC/CI) together. The bigger readings are still there: Add tile > Ready-made.
 - **Zoom inside the PC's apps:** on Screen, pinch zooms the canvas of the app under your fingers (Photoshop, Blender, Figma, a browser), one finger scrolls, and a three-finger pinch zooms the picture itself. *Gestures* swaps them.
@@ -38,7 +39,7 @@ leaves your network.
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/focus.png" alt="Focus timer beside the week's hours and earnings"><br><sub>Focus: a block running beside the last 7 days' hours and earnings</sub></td>
-<td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: just the time, in huge digits. Hold to end.</sub></td>
+<td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: the time across the whole phone, with small Pause, End and Leave buttons</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/ambient.png" alt="The page under Home with flowing strings"><br><sub>Under Home: a big clock over slow strings, with PC stats</sub></td>
@@ -57,7 +58,7 @@ logs every session and turns the hours into a CSV you can invoice from.
 
 - Add clients or projects, each with an hourly rate and a currency.
 - Count up, or pick a 25, 50 or 90-minute block with a progress ring. Pause, stop, or take a 5-minute break.
-- Go full screen: black, huge digits and nothing else. Hold to end. It can turn on the phone's Do Not Disturb
+- Go full screen: black, with the time as big as the phone allows. Pause, End (hold) and Leave are small buttons in the corner. It can turn on the phone's Do Not Disturb
   while you work (Android asks you once to allow it).
 - The running timer shows in the top bar on every page, and keeps going if the app is closed.
 - See today's time, a 7-day bar chart, and hours and earnings per project.

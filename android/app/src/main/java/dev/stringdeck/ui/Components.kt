@@ -251,7 +251,7 @@ fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
     ) { Text(label, style = T.section, color = if (enabled) C.onAccent else C.textLow) }
 }
 
-/** Destructive action: press and hold for 900 ms. Letting go early cancels. */
+/** Destructive action: press and hold for 900 ms. Letting go early cancels. [small] is a one-line pill for a corner of the screen. */
 @Composable
 fun HoldButton(
     icon: ImageVector,
@@ -260,17 +260,19 @@ fun HoldButton(
     modifier: Modifier = Modifier,
     color: Color = C.hot,
     stacked: Boolean = false,
+    small: Boolean = false,
 ) {
+    val shape = if (small) RoundedCornerShape(24.dp) else shape
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val confirm by rememberUpdatedState(onConfirmed)
     Box(
         modifier
-            .heightIn(min = if (stacked) 44.dp else 56.dp)
+            .heightIn(min = if (small) 48.dp else if (stacked) 44.dp else 56.dp)
             .clip(shape)
-            .background(C.tile)
-            .border(1.dp, color.copy(alpha = 0.6f), shape)
+            .background(if (small) Color.Transparent else C.tile)
+            .border(1.dp, color.copy(alpha = if (small) 0.3f else 0.6f), shape)
             .drawBehind { drawRect(color.copy(alpha = 0.25f), size = Size(size.width * progress.value, size.height)) }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
@@ -292,12 +294,16 @@ fun HoldButton(
                     }
                 })
             },
-        contentAlignment = if (stacked) Alignment.Center else Alignment.CenterStart,
+        contentAlignment = if (stacked || small) Alignment.Center else Alignment.CenterStart,
     ) {
         if (stacked) Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
             Spacer(Modifier.height(4.dp))
             Text(if (progress.value > 0.02f) "Hold…" else label, style = T.label, color = C.textHi, maxLines = 1)
+        } else if (small) Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (progress.value > 0.02f) "Hold…" else label, style = T.text, color = color, maxLines = 1)
         } else Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
